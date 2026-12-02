@@ -346,10 +346,16 @@ const cf = new CloudflareClient(await loadConfig());
 
 Reads `CLOUDFLARE_API_TOKEN` (preferred), `CLOUDFLARE_API_KEY` + `CLOUDFLARE_EMAIL`,
 `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, and `CLOUDFLARE_BASE_URL` from
-the process environment and the nearest `.env`. Credentials neither supplies are
+the process environment and `.env` in the current working folder (parent
+folders are not searched). Credentials neither supplies are
 looked up in the OS keychain (service `cloudflare-ai-toolkit`) through
 `Bun.secrets`; under Node the lookup is skipped and reported as `unavailable`.
 Precedence is env > `.env` > keychain.
+
+A `CLOUDFLARE_BASE_URL` from `.env` is used only when every credential also
+comes from that file; otherwise `loadConfig()` throws a `CloudflareConfigError`
+before any client is built. An exported or explicitly passed `baseUrl` is used
+as given. `baseUrlSource` on the result says where the base URL came from.
 
 The result also carries `credentialSources` (`env`, `envfile:<path>`,
 `keychain`, or `missing` per key, never values) and `keychain.status`

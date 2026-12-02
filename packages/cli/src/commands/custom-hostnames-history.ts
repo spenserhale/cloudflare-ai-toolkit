@@ -8,6 +8,7 @@ import {
   describeError,
   type CloudflareConfig,
 } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 export interface CustomHostnameHistoryFlags {
   readonly accountId?: string;
@@ -100,7 +101,7 @@ export async function runCustomHostnameHistory(
     deps.log(formatCustomHostnameHistory(history));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 

@@ -21,7 +21,8 @@ export function registerTokenTools(server: FastMCP) {
       "Report which credentials the server will use and where each one comes from (env, envfile:<path>, keychain, or missing), plus whether the OS keychain could be read. Never returns credential values and makes no Cloudflare API call. Use it to tell 'no credentials configured' apart from 'credentials rejected'. Credentials are managed outside MCP with the CLI: `cloudflare auth set api-token`.",
     parameters: z.object({}),
     execute: async () => {
-      const config = await loadConfig();
+      // Reporting only, no request: show a .env base URL instead of refusing it.
+      const config = await loadConfig({ enforceEndpointScope: false });
       const configured =
         config.auth.type === "apiToken"
           ? config.auth.token.length > 0
@@ -33,6 +34,7 @@ export function registerTokenTools(server: FastMCP) {
           credentialSources: config.credentialSources,
           keychain: config.keychain,
           envFile: config.envFile,
+          baseUrlSource: config.baseUrlSource,
           accountId: config.accountId ?? null,
           zoneId: config.zoneId ?? null,
         },

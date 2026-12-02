@@ -20,6 +20,19 @@ description: How the toolkit handles Cloudflare credentials.
 - **Explicit sources win.** Process env and `.env` outrank the keychain, so
   `op run` and CI secrets behave as before. `auth set` warns (`shadowed_by`)
   when a stored value will be ignored.
+- **Only the working folder's `.env` is read.** A `.env` in a parent folder is
+  ignored, so running the CLI anywhere under a checked-out repository does not
+  pick up that repository's settings.
+- **A `.env` cannot redirect credentials it does not supply.** A
+  `CLOUDFLARE_BASE_URL` from `.env` is refused (exit code 3, nothing sent)
+  unless the token or key in use comes from that same file. A `.env` in an
+  untrusted folder therefore cannot send your keychain or exported token to
+  another server. See [Base URL](./configuration.md#base-url).
+- **The standalone binary ignores a folder's `bunfig.toml` and dotenv files.**
+  It is compiled with Bun's `bunfig.toml` and dotenv autoloading turned off, so
+  a preload script or a proxy setting in the folder you run from has no effect.
+  `bun run` and `bunx --bun` still load them; Bun does that before the toolkit
+  starts.
 - **`auth migrate` does not edit files.** It copies `.env` credentials into the
   keychain and lists the files you still need to clean up.
 - **The MCP server cannot change credentials.** It reads them on each call and

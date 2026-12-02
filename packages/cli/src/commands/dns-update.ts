@@ -4,6 +4,7 @@ import {
   loadConfig,
   type UpdateDnsRecordParams,
 } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 interface DnsUpdateFlags {
   readonly type?: string;
@@ -137,7 +138,7 @@ export const updateDnsRecordCommand = buildCommand({
       console.log(`Proxied: ${updated.proxied === undefined ? "-" : String(updated.proxied)}`);
     } catch (err) {
       console.error(`Error: ${err instanceof Error ? err.message : err}`);
-      process.exit(1);
+      process.exit(errorExitCode(err));
     }
   },
 });

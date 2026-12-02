@@ -25,7 +25,8 @@ cloudflare auth list
 - `CLOUDFLARE_API_TOKEN` — preferred (scoped token from the Cloudflare dashboard)
 - `CLOUDFLARE_API_KEY` + `CLOUDFLARE_EMAIL` — legacy Global API Key
 
-Precedence is process env > nearest `.env` > OS keychain (service
+Precedence is process env > `./.env` (the working folder only, never a parent
+folder) > OS keychain (service
 `cloudflare-ai-toolkit`). To store a credential, have the user run
 `cloudflare auth set api-token` in their own terminal (hidden prompt), or pipe
 it: `op read 'op://...' | cloudflare auth set api-token --stdin`. Never put a

@@ -36,6 +36,7 @@ function config(overrides: Partial<ResolvedConfig> = {}): ResolvedConfig {
     },
     keychain: { status: "disabled" },
     envFile: null,
+    baseUrlSource: "default",
     ...overrides,
   };
 }

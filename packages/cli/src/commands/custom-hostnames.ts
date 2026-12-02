@@ -9,6 +9,7 @@ import {
   describeError,
   type CloudflareConfig,
 } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 // ---------------------------------------------------------------------------
 // Shared types & helpers
@@ -172,7 +173,7 @@ export async function runListCustomHostnames(
     }
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -356,7 +357,7 @@ export async function runGetCustomHostname(
     deps.log(formatCustomHostnameDetails(hostname));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -502,7 +503,7 @@ export async function runCreateCustomHostname(
     deps.log(formatCustomHostnameDetails(created));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -639,7 +640,7 @@ export async function runUpdateCustomHostname(
     deps.log(formatCustomHostnameDetails(updated));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -760,7 +761,7 @@ export async function runDeleteCustomHostname(
     deps.log(`Deleted custom hostname ${trimmed}.`);
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 

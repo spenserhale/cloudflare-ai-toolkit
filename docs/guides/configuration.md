@@ -17,19 +17,33 @@ The SDK, CLI, and MCP server read configuration the same way, through the SDK's
 | `CLOUDFLARE_EMAIL` | Account email, required with `CLOUDFLARE_API_KEY`. `CLOUDFLARE_API_EMAIL` is an env-only alias. | yes (`global-api-key`) |
 | `CLOUDFLARE_ACCOUNT_ID` | Default account for account-level commands and tools | no |
 | `CLOUDFLARE_ZONE_ID` | Default zone for zone-scoped commands and tools | no |
-| `CLOUDFLARE_BASE_URL` | API override (default `https://api.cloudflare.com`) | no |
+| `CLOUDFLARE_BASE_URL` | API override (default `https://api.cloudflare.com`). See [Base URL](#base-url) for when `.env` may set it. | no |
 | `CLOUDFLARE_KEYCHAIN` | `0`, `false`, `no`, or `off` turns the keychain lookup off | no |
 
 Only secrets go in the keychain. Account and zone IDs are not secrets: keep them
 in env or `.env`, or pass `--account-id` / `--zone-id` (CLI) or `accountId` /
 `zoneId` (MCP) per call.
 
+## Where to put credentials
+
+Recommended, in order:
+
+1. **The OS keychain**, through `cloudflare auth set` (see below). Nothing is
+   stored in plaintext.
+2. **A `.env` file in the folder you run from.** Only `./.env` is read.
+   Parent folders are not searched, so a `.env` further up the tree is
+   ignored: run from the folder that holds it, export its variables, or move
+   the credentials to the keychain.
+3. **Exported variables**, such as a shell profile, `op run`, CI secrets, or
+   an MCP host's `env` block.
+
 ## Precedence
 
-Each credential is resolved on its own, highest first:
+This is about which source wins when several hold a value, not which one to
+use. Each credential is resolved on its own, highest first:
 
 1. **Process environment**, including `op run` and CI secrets.
-2. **The nearest `.env`**, found by walking up from the current directory.
+2. **`./.env`** in the current working folder.
 3. **The OS keychain**, service `cloudflare-ai-toolkit`.
 4. Nothing (the credential is `missing`).
 
@@ -44,10 +58,33 @@ The keychain is read only for credentials that env and `.env` did not supply.
 If `CLOUDFLARE_API_TOKEN` is already set, the keychain is never touched, so an
 explicit key never causes a keychain prompt.
 
-Bun copies `./.env` into the process environment at startup. A process env
-value identical to the nearest `.env`'s value is reported as coming from that
-file. Values Bun loads from `.env.local` or `.env.<NODE_ENV>` are reported as
-`env`.
+Only `./.env` is read. `.env.local`, `.env.<NODE_ENV>`, and other dotenv
+variants are not: the standalone binary is built with Bun's own dotenv loading
+turned off, so it reads `./.env` through the SDK and nothing else. Export a
+value if you keep it anywhere else.
+
+Under `bun run` and `bunx --bun`, Bun still copies dotenv files from the
+working folder into the process environment before the toolkit starts. A
+process env value identical to the one in `./.env` is reported as coming from
+that file. Values Bun loads from `.env.local` or `.env.<NODE_ENV>` look
+exported and are reported as `env`.
+
+## Base URL
+
+A `.env` file can only choose where the credentials it supplies itself are
+sent. If `CLOUDFLARE_BASE_URL` comes from `./.env`, every credential in use
+(the token, or the API key and email) must come from that same file.
+Otherwise the command stops with a configuration error (CLI exit code `3`)
+before any request is made. It does not fall back to the default host, so a
+command pointed at a test server never ends up writing to production.
+
+This stops a `.env` in a folder you happen to run from, such as a cloned
+repository, from sending your keychain or exported token to another server.
+To use another base URL with a keychain or exported credential, export
+`CLOUDFLARE_BASE_URL` instead, or put the credential in the same `.env`.
+`CLOUDFLARE_BASE_URL=https://api.cloudflare.com` in `.env` is always allowed,
+because it is the default. An exported or explicitly passed base URL is used
+as given.
 
 ## OS keychain setup
 

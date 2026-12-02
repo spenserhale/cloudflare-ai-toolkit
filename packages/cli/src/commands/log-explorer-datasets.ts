@@ -10,6 +10,7 @@ import {
   describeError,
   type CloudflareConfig,
 } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 // ---------------------------------------------------------------------------
 // Shared types & helpers
@@ -187,7 +188,7 @@ export async function runListLogExplorerDatasets(
     }
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -266,7 +267,7 @@ export async function runListAvailableLogExplorerDatasets(
     }
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -332,7 +333,7 @@ export async function runGetLogExplorerDataset(
     deps.log(formatDatasetDetails(dataset));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -430,7 +431,7 @@ export async function runUpdateLogExplorerDataset(
     deps.log(formatDatasetDetails(dataset));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -559,7 +560,7 @@ export async function runDeleteLogExplorerDataset(
     deps.log(`Deleted Log Explorer dataset ${trimmedId}.`);
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 

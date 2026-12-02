@@ -162,9 +162,10 @@ export function describeError(err: unknown): string {
   if (isMissingCredentialsError(err)) {
     return (
       "No Cloudflare credentials configured. Store a token in the OS keychain with " +
-      "`cloudflare auth set api-token`, or set CLOUDFLARE_API_TOKEN (or both CLOUDFLARE_API_KEY and " +
-      "CLOUDFLARE_EMAIL) in the environment or a .env file. Set CLOUDFLARE_ACCOUNT_ID too for " +
-      "account-level commands."
+      "`cloudflare auth set api-token` (recommended), or put CLOUDFLARE_API_TOKEN (or both " +
+      "CLOUDFLARE_API_KEY and CLOUDFLARE_EMAIL) in a .env file in the current folder (parent " +
+      "folders are not read), or export them. Set CLOUDFLARE_ACCOUNT_ID too for account-level " +
+      "commands."
     );
   }
   if (err instanceof CloudflareConfigError) {

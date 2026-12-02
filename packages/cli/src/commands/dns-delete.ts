@@ -6,6 +6,7 @@ import {
   describeError,
   type CloudflareConfig,
 } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 interface DnsDeleteDeps {
   readonly loadConfig: () => Promise<CloudflareConfig>;
@@ -104,7 +105,7 @@ export async function runDeleteDnsRecords(
     }
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 

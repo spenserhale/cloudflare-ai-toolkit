@@ -11,6 +11,7 @@ import {
   describeError,
   type CloudflareConfig,
 } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 const allowedActionTypes = ["create", "view", "update", "delete"] as const;
 type AuditActionType = (typeof allowedActionTypes)[number];
@@ -356,7 +357,7 @@ export async function runAuditLogsList(
   } catch (err) {
     const authDiagnostic = await diagnoseAuthFailure(err, client);
     deps.error(`Error: ${formatAuditError(err, authDiagnostic)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 

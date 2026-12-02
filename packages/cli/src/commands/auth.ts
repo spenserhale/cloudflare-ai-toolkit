@@ -126,7 +126,7 @@ export const authSetCommand = buildCommand({
         readValue = (key) => promptHidden(`${key}: `);
       }
 
-      const config = await loadConfig({ secretStore: null });
+      const config = await loadConfig({ secretStore: null, enforceEndpointScope: false });
       const result = await setCredentials({
         resource,
         keys,
@@ -175,7 +175,7 @@ export const authListCommand = buildCommand({
   async func(this: void, flags: ListFlags) {
     await runAuth(async () => {
       const store = bunSecretStore();
-      const config = await loadConfig({ secretStore: store });
+      const config = await loadConfig({ secretStore: store, enforceEndpointScope: false });
       const result = await listCredentials(store, config);
       if (flags.json) {
         console.log(JSON.stringify(result, null, 2));
@@ -287,7 +287,7 @@ export const authMigrateCommand = buildCommand({
   async func(this: void, flags: MigrateFlags) {
     await runAuth(async () => {
       const store = bunSecretStore();
-      const config = await loadConfig({ secretStore: null });
+      const config = await loadConfig({ secretStore: null, enforceEndpointScope: false });
       const result = await migrateCredentials({
         store,
         config,

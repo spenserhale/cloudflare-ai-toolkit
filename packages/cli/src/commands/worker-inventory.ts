@@ -1,5 +1,6 @@
 import { buildCommand } from "@stricli/core";
 import { CloudflareClient, describeError, loadConfig } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 interface WorkerFlags {
   readonly accountId?: string;
@@ -75,7 +76,7 @@ async function read(
     console.log(JSON.stringify(result, null, 2));
   } catch (error) {
     console.error(`Error: ${describeError(error)}`);
-    process.exit(1);
+    process.exit(errorExitCode(error));
   }
 }
 

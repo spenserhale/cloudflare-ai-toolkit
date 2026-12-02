@@ -122,8 +122,12 @@ cloudflare auth list                          # keychain state + active source, 
 cloudflare auth migrate                       # copy .env credentials into the keychain
 ```
 
-Precedence is process env > nearest `.env` > keychain, so `op run`, CI, and
-project `.env` files keep working and win. See the
+The keychain is the recommended place. A `.env` in the folder you run from
+and exported variables also work; only `./.env` is read, never one in a parent
+folder. When several sources hold a value, process env > `./.env` > keychain,
+so `op run`, CI, and project `.env` files keep working and win. A
+`CLOUDFLARE_BASE_URL` in `.env` is honored only when the credentials come from
+that same file. See the
 [configuration guide](./docs/guides/configuration.md) and
 [security notes](./docs/guides/security.md).
 
@@ -141,8 +145,10 @@ CLOUDFLARE_BASE_URL      override (default https://api.cloudflare.com)
 CLOUDFLARE_KEYCHAIN      0/false/no/off skips the OS keychain lookup
 ```
 
-The SDK also walks parent directories looking for a `.env` file, and looks up
-credentials neither supplies in the OS keychain.
+The SDK also reads `.env` in the current working folder (not parent folders),
+and looks up credentials neither supplies in the OS keychain. A
+`CLOUDFLARE_BASE_URL` from `.env` is refused unless the credentials come from
+that same file; export it to use it with a keychain or exported credential.
 
 ## Commands
 

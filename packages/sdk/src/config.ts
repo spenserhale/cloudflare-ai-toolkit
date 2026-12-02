@@ -1,6 +1,7 @@
 import type { CloudflareAuth, CloudflareConfig } from "./types.js";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
+import { CloudflareConfigError } from "./errors.js";
 import {
   bunSecretStore,
   CREDENTIAL_KEYS,
@@ -14,12 +15,14 @@ import {
 export type Env = Record<string, string | undefined>;
 
 export interface DotEnvFile {
-  /** Absolute path of the nearest .env, or null when none was found. */
+  /** Absolute path of the working folder's .env, or null when there is none. */
   readonly path: string | null;
   readonly values: Record<string, string>;
 }
 
 const DOTENV_CACHE = new Map<string, DotEnvFile>();
+
+const DEFAULT_BASE_URL = "https://api.cloudflare.com";
 
 function parseDotEnv(source: string): Record<string, string> {
   const entries: Record<string, string> = {};
@@ -57,8 +60,10 @@ function parseDotEnv(source: string): Record<string, string> {
 }
 
 /**
- * The nearest `.env` at or above `cwd`, parsed. Cached per directory for the
- * life of the process.
+ * `.env` in `cwd` (the working folder), parsed. Parent folders are not
+ * searched: a `.env` further up the tree is not read. Cached per directory for
+ * the life of the process. The values are returned, never copied into
+ * `process.env`.
  */
 export function readDotEnv(cwd: string = process.cwd()): DotEnvFile {
   return loadDotEnv(resolve(cwd));
@@ -68,23 +73,12 @@ function loadDotEnv(cwd: string): DotEnvFile {
   const cached = DOTENV_CACHE.get(cwd);
   if (cached) return cached;
 
-  let currentDir = cwd;
-  while (true) {
-    const envPath = join(currentDir, ".env");
-    if (existsSync(envPath)) {
-      const found = { path: envPath, values: parseDotEnv(readFileSync(envPath, "utf8")) };
-      DOTENV_CACHE.set(cwd, found);
-      return found;
-    }
-
-    const parentDir = dirname(currentDir);
-    if (parentDir === currentDir) break;
-    currentDir = parentDir;
-  }
-
-  const empty: DotEnvFile = { path: null, values: {} };
-  DOTENV_CACHE.set(cwd, empty);
-  return empty;
+  const envPath = join(cwd, ".env");
+  const found: DotEnvFile = existsSync(envPath)
+    ? { path: envPath, values: parseDotEnv(readFileSync(envPath, "utf8")) }
+    : { path: null, values: {} };
+  DOTENV_CACHE.set(cwd, found);
+  return found;
 }
 
 /** Configuration plus where each credential came from. Safe to pass to `CloudflareClient`. */
@@ -96,8 +90,13 @@ export interface ResolvedConfig extends CloudflareConfig {
   credentialSources: Record<string, string>;
   /** Whether the OS keychain was consulted for credentials. */
   keychain: KeychainState;
-  /** The nearest .env file, if one was found. */
+  /** The working folder's .env file, if there is one. */
   envFile: string | null;
+  /**
+   * Where `baseUrl` came from: `argument`, `env`, `envfile:<path>`, or
+   * `default`.
+   */
+  baseUrlSource: string;
 }
 
 export interface ResolveConfigOptions {
@@ -109,6 +108,12 @@ export interface ResolveConfigOptions {
   keychainValues?: Record<string, string>;
   /** Keychain lookup status to report; defaults to disabled. */
   keychain?: KeychainState;
+  /**
+   * Refuse a `CLOUDFLARE_BASE_URL` from `.env` unless every credential comes
+   * from that same file (default true). Turn it off only for code that
+   * reports configuration and never sends a request, such as `auth list`.
+   */
+  enforceEndpointScope?: boolean;
 }
 
 export interface LoadConfigOptions extends Omit<ResolveConfigOptions, "keychainValues" | "keychain"> {
@@ -137,7 +142,7 @@ function makePicker(env: Env, dotenv: DotEnvFile, keychainValues: Record<string,
       const direct = env[name];
       if (direct && direct.length > 0) {
         // Bun copies ./.env into process.env at startup. A value identical to
-        // the nearest .env's came from that file, so label it as such.
+        // the working folder's .env came from that file, so label it as such.
         const source =
           dotenv.path && dotenv.values[name] === direct ? `envfile:${dotenv.path}` : "env";
         return { value: direct, source };
@@ -158,11 +163,13 @@ function makePicker(env: Env, dotenv: DotEnvFile, keychainValues: Record<string,
 const EMAIL_ALIASES = ["CLOUDFLARE_API_EMAIL"] as const;
 
 /**
- * Resolve configuration from the process environment, the nearest `.env`,
+ * Resolve configuration from the process environment, the working folder's `.env`,
  * and keychain values the caller already read. Synchronous; use
  * `loadConfig()` to include the OS keychain.
  *
- * Precedence per credential: process env > nearest .env > keychain.
+ * Precedence per credential: process env > ./.env > keychain.
+ * A `CLOUDFLARE_BASE_URL` from `.env` is refused with a `CloudflareConfigError`
+ * unless every credential also comes from that file (see `enforceEndpointScope`).
  * When both an API token and a global API key resolve, the one from the
  * stronger source wins, and the token wins a tie.
  */
@@ -197,16 +204,110 @@ export function resolveConfig(
       return { type: "apiToken", token: "" };
     })();
 
+  const pickedBaseUrl = overrides.baseUrl ? undefined : pickPlain("CLOUDFLARE_BASE_URL");
+  const baseUrl = overrides.baseUrl ?? pickedBaseUrl?.value ?? DEFAULT_BASE_URL;
+  const baseUrlSource = overrides.baseUrl ? "argument" : (pickedBaseUrl?.source ?? "default");
+
+  if (options.enforceEndpointScope !== false) {
+    assertEndpointScope({
+      baseUrl,
+      baseUrlSource,
+      carried: carriedCredentials(resolvedAuth, overrides.auth !== undefined, { token, apiKey, email }),
+    });
+  }
+
   return {
     auth: resolvedAuth,
-    baseUrl:
-      overrides.baseUrl ?? pickPlain("CLOUDFLARE_BASE_URL")?.value ?? "https://api.cloudflare.com",
+    baseUrl,
     accountId: overrides.accountId ?? pickPlain("CLOUDFLARE_ACCOUNT_ID")?.value,
     zoneId: overrides.zoneId ?? pickPlain("CLOUDFLARE_ZONE_ID")?.value,
     credentialSources,
     keychain: options.keychain ?? { status: "disabled" },
     envFile: dotenv.path,
+    baseUrlSource,
   };
+}
+
+
+interface CarriedCredential {
+  readonly key: string;
+  readonly source: string;
+}
+
+/** The credentials a request built from `auth` would send, with where each came from. */
+function carriedCredentials(
+  auth: CloudflareAuth,
+  fromArgument: boolean,
+  picked: { token?: Picked; apiKey?: Picked; email?: Picked }
+): CarriedCredential[] {
+  const entry = (key: string, found: Picked | undefined): CarriedCredential[] =>
+    fromArgument ? [{ key, source: "argument" }] : found ? [{ key, source: found.source }] : [];
+  if (auth.type === "apiToken") {
+    return auth.token ? entry("CLOUDFLARE_API_TOKEN", picked.token) : [];
+  }
+  return [
+    ...(auth.apiKey ? entry("CLOUDFLARE_API_KEY", picked.apiKey) : []),
+    ...(auth.email ? entry("CLOUDFLARE_EMAIL", picked.email) : []),
+  ];
+}
+
+/** True when `url` is the standard API host, which needs no protection. */
+function isDefaultBaseUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin === DEFAULT_BASE_URL && (parsed.pathname === "/" || parsed.pathname === "");
+  } catch {
+    return false;
+  }
+}
+
+function describeHost(url: string): string {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+}
+
+function describeSource(source: string): string {
+  if (source === "keychain") return "the OS keychain";
+  if (source === "env") return "the environment";
+  if (source === "argument") return "an explicit argument";
+  if (source.startsWith("envfile:")) return source.slice("envfile:".length);
+  return source;
+}
+
+/**
+ * A `.env` file may only choose where the credentials it supplies itself are
+ * sent. A base URL from `.env` with a keychain, exported, or explicit
+ * credential would let any folder's `.env` redirect that credential to
+ * another server, so stop before a request is built instead of silently
+ * falling back to the default host.
+ */
+function assertEndpointScope(input: {
+  baseUrl: string;
+  baseUrlSource: string;
+  carried: readonly CarriedCredential[];
+}): void {
+  if (!input.baseUrlSource.startsWith("envfile:")) return;
+  if (isDefaultBaseUrl(input.baseUrl)) return;
+  const foreign = input.carried.filter((credential) => credential.source !== input.baseUrlSource);
+  if (foreign.length === 0) return;
+
+  const file = input.baseUrlSource.slice("envfile:".length);
+  const credentials = foreign
+    .map((credential) => `${credential.key} comes from ${describeSource(credential.source)}`)
+    .join(" and ");
+  const keys = foreign.map((credential) => credential.key).join(" and ");
+  throw new CloudflareConfigError(
+    `CLOUDFLARE_BASE_URL in ${file} points at ${describeHost(input.baseUrl)}, but ${credentials}. ` +
+      "A .env file can only redirect credentials it supplies itself.",
+    {
+      hint:
+        "Export CLOUDFLARE_BASE_URL in the environment instead (SDK callers can pass baseUrl), " +
+        `or put ${keys} in the same .env file. Nothing was sent.`,
+    }
+  );
 }
 
 /**

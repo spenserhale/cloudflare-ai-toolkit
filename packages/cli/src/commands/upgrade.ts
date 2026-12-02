@@ -6,6 +6,7 @@ import { chmod, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pkg from "../../package.json" with { type: "json" };
+import { errorExitCode } from "../lib/exit.js";
 
 const REPO = "spenserhale/cloudflare-ai-toolkit";
 const NPM_PACKAGE = "@cloudflare-ai-toolkit/cli";
@@ -339,7 +340,7 @@ export const upgradeCommand = buildCommand({
       await runUpgrade(defaultDeps, flags);
     } catch (err) {
       console.error(`Error: ${err instanceof Error ? err.message : err}`);
-      process.exit(1);
+      process.exit(errorExitCode(err));
     }
   },
 });
