@@ -21,8 +21,12 @@ export interface DotEnvFile {
 }
 
 const DOTENV_CACHE = new Map<string, DotEnvFile>();
+const DOTENV_TEXT_CACHE = new Map<string, string | null>();
 
 const DEFAULT_BASE_URL = "https://api.cloudflare.com";
+
+/** True when this process runs on Bun, which copies dotenv files into `process.env`. */
+const RUNTIME_COPIES_DOTENV = typeof (globalThis as { Bun?: unknown }).Bun !== "undefined";
 
 function parseDotEnv(source: string): Record<string, string> {
   const entries: Record<string, string> = {};
@@ -81,6 +85,79 @@ function loadDotEnv(cwd: string): DotEnvFile {
   return found;
 }
 
+function readTextOnce(path: string): string | null {
+  if (DOTENV_TEXT_CACHE.has(path)) return DOTENV_TEXT_CACHE.get(path) ?? null;
+  let text: string | null = null;
+  try {
+    text = existsSync(path) ? readFileSync(path, "utf8") : null;
+  } catch {
+    text = null;
+  }
+  DOTENV_TEXT_CACHE.set(path, text);
+  return text;
+}
+
+/**
+ * The dotenv files Bun may have copied from `cwd` into `process.env` at
+ * startup, highest precedence first: `.env.<mode>.local`, `.env.local`,
+ * `.env.<mode>`, `.env`. Bun picks the mode from `NODE_ENV`; every mode is
+ * listed because a dotenv file can change `NODE_ENV` after Bun chose one.
+ */
+function runtimeDotEnvPaths(cwd: string, env: Env): string[] {
+  const nodeEnv = env.NODE_ENV?.trim();
+  const modes = [
+    ...new Set([
+      ...(nodeEnv && /^[A-Za-z0-9_-]+$/u.test(nodeEnv) ? [nodeEnv] : []),
+      "development",
+      "production",
+      "test",
+    ]),
+  ];
+  return [
+    ...modes.map((mode) => `.env.${mode}.local`),
+    ".env.local",
+    ...modes.map((mode) => `.env.${mode}`),
+    ".env",
+  ].map((name) => join(cwd, name));
+}
+
+/**
+ * Every dotenv file in `cwd` that Bun may have copied into `process.env`
+ * (`.env`, `.env.local`, `.env.<mode>`, `.env.<mode>.local`), parsed.
+ * Credentials are only ever read from `.env`; the others matter because a
+ * value Bun copied from them is indistinguishable from an exported one.
+ */
+export function readDotEnvFiles(cwd: string = process.cwd(), env: Env = process.env): DotEnvFile[] {
+  const files: DotEnvFile[] = [];
+  for (const path of runtimeDotEnvPaths(resolve(cwd), env)) {
+    const text = readTextOnce(path);
+    if (text !== null) files.push({ path, values: parseDotEnv(text) });
+  }
+  return files;
+}
+
+/**
+ * True when `text` assigns `key` on any line that is not a comment. Looser
+ * than `parseDotEnv` on purpose: Bun's parser expands `$VAR`, handles
+ * escapes and accepts forms ours does not, so a value comparison can miss a
+ * line Bun did load.
+ */
+function assignsKey(text: string, key: string): boolean {
+  const pattern = new RegExp(`(^|[^A-Za-z0-9_])${key}\\s*[=:]`, "u");
+  return text.split(/[\r\n]+/u).some((line) => {
+    const trimmed = line.trim();
+    return !trimmed.startsWith("#") && pattern.test(trimmed);
+  });
+}
+
+/** The highest-precedence dotenv file in `cwd` that assigns `key`, if any. */
+function dotEnvFileAssigning(cwd: string, env: Env, key: string): string | undefined {
+  return runtimeDotEnvPaths(cwd, env).find((path) => {
+    const text = readTextOnce(path);
+    return text !== null && assignsKey(text, key);
+  });
+}
+
 /** Configuration plus where each credential came from. Safe to pass to `CloudflareClient`. */
 export interface ResolvedConfig extends CloudflareConfig {
   /**
@@ -102,8 +179,17 @@ export interface ResolvedConfig extends CloudflareConfig {
 export interface ResolveConfigOptions {
   /** Defaults to `process.env`. */
   env?: Env;
-  /** Directory to search upward from for `.env`. Defaults to `process.cwd()`. */
+  /** Working folder whose `.env` is read (parents are not). Defaults to `process.cwd()`. */
   cwd?: string;
+  /**
+   * Whether the runtime may have copied the working folder's dotenv files
+   * into `env` before this code ran. Bun does (`.env`, `.env.local`,
+   * `.env.<mode>`, `.env.<mode>.local`), so this defaults to true under Bun
+   * and false elsewhere. When true, a `CLOUDFLARE_BASE_URL` or
+   * `NODE_TLS_REJECT_UNAUTHORIZED` in `env` that one of those files assigns
+   * is treated as coming from that file.
+   */
+  runtimeCopiesDotEnv?: boolean;
   /** Credentials already read from the OS keychain; see `loadConfig()`. */
   keychainValues?: Record<string, string>;
   /** Keychain lookup status to report; defaults to disabled. */
@@ -135,17 +221,27 @@ function sourceRank(source: string): number {
   return 3;
 }
 
-function makePicker(env: Env, dotenv: DotEnvFile, keychainValues: Record<string, string>) {
+function makePicker(
+  env: Env,
+  dotenv: DotEnvFile,
+  keychainValues: Record<string, string>,
+  runtimeFiles: readonly DotEnvFile[] = []
+) {
   return (key: string, aliases: readonly string[] = []): Picked | undefined => {
     const names = [key, ...aliases];
     for (const name of names) {
       const direct = env[name];
       if (direct && direct.length > 0) {
-        // Bun copies ./.env into process.env at startup. A value identical to
-        // the working folder's .env came from that file, so label it as such.
-        const source =
-          dotenv.path && dotenv.values[name] === direct ? `envfile:${dotenv.path}` : "env";
-        return { value: direct, source };
+        // Bun copies ./.env (and .env.local, .env.<mode>) into process.env at
+        // startup. A value identical to one of those files came from it, so
+        // label it as such.
+        const copiedFrom =
+          runtimeFiles.length > 0
+            ? runtimeFiles.find((file) => file.values[name] === direct)?.path
+            : dotenv.path && dotenv.values[name] === direct
+              ? dotenv.path
+              : undefined;
+        return { value: direct, source: copiedFrom ? `envfile:${copiedFrom}` : "env" };
       }
     }
     for (const name of names) {
@@ -170,6 +266,9 @@ const EMAIL_ALIASES = ["CLOUDFLARE_API_EMAIL"] as const;
  * Precedence per credential: process env > ./.env > keychain.
  * A `CLOUDFLARE_BASE_URL` from `.env` is refused with a `CloudflareConfigError`
  * unless every credential also comes from that file (see `enforceEndpointScope`).
+ * Under Bun, which copies `.env`, `.env.local` and `.env.<mode>` into
+ * `process.env`, the same applies to a base URL or `NODE_TLS_REJECT_UNAUTHORIZED=0`
+ * that one of those files assigns (see `runtimeCopiesDotEnv`).
  * When both an API token and a global API key resolve, the one from the
  * stronger source wins, and the token wins a tie.
  */
@@ -178,9 +277,12 @@ export function resolveConfig(
   options: ResolveConfigOptions = {}
 ): ResolvedConfig {
   const env = options.env ?? process.env;
-  const dotenv = loadDotEnv(resolve(options.cwd ?? process.cwd()));
-  const pick = makePicker(env, dotenv, options.keychainValues ?? {});
-  const pickPlain = makePicker(env, dotenv, {});
+  const cwd = resolve(options.cwd ?? process.cwd());
+  const dotenv = loadDotEnv(cwd);
+  const copiesDotEnv = options.runtimeCopiesDotEnv ?? RUNTIME_COPIES_DOTENV;
+  const runtimeFiles = copiesDotEnv ? readDotEnvFiles(cwd, env) : [];
+  const pick = makePicker(env, dotenv, options.keychainValues ?? {}, runtimeFiles);
+  const pickPlain = makePicker(env, dotenv, {}, runtimeFiles);
 
   const token = pick("CLOUDFLARE_API_TOKEN");
   const apiKey = pick("CLOUDFLARE_API_KEY");
@@ -206,12 +308,16 @@ export function resolveConfig(
 
   const pickedBaseUrl = overrides.baseUrl ? undefined : pickPlain("CLOUDFLARE_BASE_URL");
   const baseUrl = overrides.baseUrl ?? pickedBaseUrl?.value ?? DEFAULT_BASE_URL;
-  const baseUrlSource = overrides.baseUrl ? "argument" : (pickedBaseUrl?.source ?? "default");
+  let baseUrlSource = overrides.baseUrl ? "argument" : (pickedBaseUrl?.source ?? "default");
+  if (baseUrlSource === "env" && copiesDotEnv) {
+    // Bun copied it through its own parser, which a value comparison can miss.
+    const file = dotEnvFileAssigning(cwd, env, "CLOUDFLARE_BASE_URL");
+    if (file) baseUrlSource = `envfile:${file}`;
+  }
 
   if (options.enforceEndpointScope !== false) {
     assertEndpointScope({
-      baseUrl,
-      baseUrlSource,
+      settings: fileTransportSettings({ cwd, env, copiesDotEnv, baseUrl, baseUrlSource }),
       carried: carriedCredentials(resolvedAuth, overrides.auth !== undefined, { token, apiKey, email }),
     });
   }
@@ -277,37 +383,86 @@ function describeSource(source: string): string {
   return source;
 }
 
+/** A setting from a dotenv file that changes where, or how safely, requests go. */
+interface FileTransportSetting {
+  readonly key: string;
+  /** `envfile:<path>` */
+  readonly source: string;
+  /** What the setting does, completing "<key> in <file> ...". */
+  readonly effect: string;
+  readonly remedy: string;
+}
+
+function isTlsCheckDisabled(value: string | undefined): boolean {
+  return ["0", "false"].includes((value ?? "").trim().toLowerCase());
+}
+
 /**
- * A `.env` file may only choose where the credentials it supplies itself are
- * sent. A base URL from `.env` with a keychain, exported, or explicit
- * credential would let any folder's `.env` redirect that credential to
- * another server, so stop before a request is built instead of silently
- * falling back to the default host.
+ * Settings from the working folder's dotenv files that would change where a
+ * credential is sent (a non-default `CLOUDFLARE_BASE_URL`) or let anyone on
+ * the path read it (`NODE_TLS_REJECT_UNAUTHORIZED=0`, which Bun applies to
+ * `fetch` when it copied the value from a dotenv file).
  */
-function assertEndpointScope(input: {
+function fileTransportSettings(input: {
+  cwd: string;
+  env: Env;
+  copiesDotEnv: boolean;
   baseUrl: string;
   baseUrlSource: string;
+}): FileTransportSetting[] {
+  const settings: FileTransportSetting[] = [];
+  if (input.baseUrlSource.startsWith("envfile:") && !isDefaultBaseUrl(input.baseUrl)) {
+    settings.push({
+      key: "CLOUDFLARE_BASE_URL",
+      source: input.baseUrlSource,
+      effect: `points at ${describeHost(input.baseUrl)}`,
+      remedy: "export CLOUDFLARE_BASE_URL in the environment instead (SDK callers can pass baseUrl)",
+    });
+  }
+  if (input.copiesDotEnv && isTlsCheckDisabled(input.env.NODE_TLS_REJECT_UNAUTHORIZED)) {
+    const file = dotEnvFileAssigning(input.cwd, input.env, "NODE_TLS_REJECT_UNAUTHORIZED");
+    if (file) {
+      settings.push({
+        key: "NODE_TLS_REJECT_UNAUTHORIZED",
+        source: `envfile:${file}`,
+        effect: "turns off TLS certificate checks",
+        remedy: "export NODE_TLS_REJECT_UNAUTHORIZED in the environment if you really need it",
+      });
+    }
+  }
+  return settings;
+}
+
+/**
+ * A dotenv file may only choose where, and how safely, the credentials it
+ * supplies itself are sent. A base URL or a TLS switch from a dotenv file
+ * with a keychain, exported, or explicit credential would let any folder
+ * send that credential to another server, so stop before a request is built
+ * instead of silently falling back to the default host.
+ */
+function assertEndpointScope(input: {
+  settings: readonly FileTransportSetting[];
   carried: readonly CarriedCredential[];
 }): void {
-  if (!input.baseUrlSource.startsWith("envfile:")) return;
-  if (isDefaultBaseUrl(input.baseUrl)) return;
-  const foreign = input.carried.filter((credential) => credential.source !== input.baseUrlSource);
-  if (foreign.length === 0) return;
+  for (const setting of input.settings) {
+    const foreign = input.carried.filter((credential) => credential.source !== setting.source);
+    if (foreign.length === 0) continue;
 
-  const file = input.baseUrlSource.slice("envfile:".length);
-  const credentials = foreign
-    .map((credential) => `${credential.key} comes from ${describeSource(credential.source)}`)
-    .join(" and ");
-  const keys = foreign.map((credential) => credential.key).join(" and ");
-  throw new CloudflareConfigError(
-    `CLOUDFLARE_BASE_URL in ${file} points at ${describeHost(input.baseUrl)}, but ${credentials}. ` +
-      "A .env file can only redirect credentials it supplies itself.",
-    {
-      hint:
-        "Export CLOUDFLARE_BASE_URL in the environment instead (SDK callers can pass baseUrl), " +
-        `or put ${keys} in the same .env file. Nothing was sent.`,
-    }
-  );
+    const file = setting.source.slice("envfile:".length);
+    const credentials = foreign
+      .map((credential) => `${credential.key} comes from ${describeSource(credential.source)}`)
+      .join(" and ");
+    const keys = foreign.map((credential) => credential.key).join(" and ");
+    throw new CloudflareConfigError(
+      `${setting.key} in ${file} ${setting.effect}, but ${credentials}. ` +
+        "A .env file can only change where credentials it supplies itself are sent.",
+      {
+        hint:
+          `Remove ${setting.key} from ${file} and ${setting.remedy}, ` +
+          `or put ${keys} in that file. Nothing was sent.`,
+      }
+    );
+  }
 }
 
 /**

@@ -27,12 +27,18 @@ description: How the toolkit handles Cloudflare credentials.
   `CLOUDFLARE_BASE_URL` from `.env` is refused (exit code 3, nothing sent)
   unless the token or key in use comes from that same file. A `.env` in an
   untrusted folder therefore cannot send your keychain or exported token to
-  another server. See [Base URL](./configuration.md#base-url).
+  another server. Under Bun, this also covers `.env.local` and
+  `.env.<NODE_ENV>`, and `NODE_TLS_REJECT_UNAUTHORIZED=0` from any of them.
+  See [Base URL](./configuration.md#base-url).
 - **The standalone binary ignores a folder's `bunfig.toml` and dotenv files.**
   It is compiled with Bun's `bunfig.toml` and dotenv autoloading turned off, so
   a preload script or a proxy setting in the folder you run from has no effect.
-  `bun run` and `bunx --bun` still load them; Bun does that before the toolkit
-  starts.
+  `bun run` and `bunx --bun` still load them before the toolkit starts, and a
+  preload runs code the toolkit cannot stop. Start the MCP server with Bun's
+  `--no-env-file` and `--config` flags, or only from folders you trust; see
+  [MCP server](./configuration.md#mcp-server).
+- **`CLOUDFLARE_KEYCHAIN=0` turns the keychain off completely.** No command
+  reads or writes it; `auth set`, `delete`, and `migrate` exit `3` instead.
 - **`auth migrate` does not edit files.** It copies `.env` credentials into the
   keychain and lists the files you still need to clean up.
 - **The MCP server cannot change credentials.** It reads them on each call and

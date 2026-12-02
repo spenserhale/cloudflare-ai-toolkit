@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
-import type { ResolvedConfig, SecretStore } from "@cloudflare-ai-toolkit/sdk";
+import { CloudflareConfigError, type ResolvedConfig, type SecretStore } from "@cloudflare-ai-toolkit/sdk";
 import {
   AuthUsageError,
   deleteCredentials,
   exitCodeFor,
+  keychainTurnedOff,
   listCredentials,
   migrateCredentials,
   parseResource,
   selectCredentialKeys,
   setCredentials,
+  turnedOffSecretStore,
 } from "./auth.js";
 
 /** In-memory SecretStore; these tests never touch the real keychain. */
@@ -128,6 +130,64 @@ describe("setCredentials", () => {
   });
 });
 
+describe("CLOUDFLARE_KEYCHAIN switch", () => {
+  it("reads the switch from the environment first, then ./.env", () => {
+    expect(keychainTurnedOff({ CLOUDFLARE_KEYCHAIN: "0" }, {})).toBe(true);
+    expect(keychainTurnedOff({}, { CLOUDFLARE_KEYCHAIN: "off" })).toBe(true);
+    expect(keychainTurnedOff({ CLOUDFLARE_KEYCHAIN: "1" }, { CLOUDFLARE_KEYCHAIN: "0" })).toBe(false);
+    expect(keychainTurnedOff({}, {})).toBe(false);
+  });
+
+  it("gives a store that refuses every call with exit code 3", async () => {
+    const store = turnedOffSecretStore();
+    const err = await store.get("CLOUDFLARE_API_TOKEN").catch((caught: unknown) => caught);
+    expect(err).toBeInstanceOf(CloudflareConfigError);
+    expect(exitCodeFor(err)).toBe(3);
+    await expect(store.set("CLOUDFLARE_API_TOKEN", "x")).rejects.toThrow("turned off by CLOUDFLARE_KEYCHAIN");
+    await expect(store.delete("CLOUDFLARE_API_TOKEN")).rejects.toThrow("turned off by CLOUDFLARE_KEYCHAIN");
+  });
+
+  it("lets a dry run of set and delete finish without the keychain", async () => {
+    const store = turnedOffSecretStore();
+    const set = await setCredentials({
+      resource: "api-token",
+      keys: ["CLOUDFLARE_API_TOKEN"],
+      readValue: async () => "dummy",
+      store,
+      config: config(),
+      dryRun: true,
+    });
+    expect(set.credentials[0]?.action).toBe("would_store");
+    const deleted = await deleteCredentials({
+      resource: "api-token",
+      keys: ["CLOUDFLARE_API_TOKEN"],
+      store,
+      dryRun: true,
+    });
+    expect(deleted.credentials[0]?.action).toBe("would_delete");
+  });
+
+  it("lists credentials as disabled without reading a store", async () => {
+    const result = await listCredentials(
+      null,
+      config({
+        credentialSources: {
+          CLOUDFLARE_API_TOKEN: "env",
+          CLOUDFLARE_API_KEY: "missing",
+          CLOUDFLARE_EMAIL: "missing",
+        },
+      })
+    );
+    expect(result.keychain_status).toBe("disabled");
+    expect(result.credentials).toContainEqual({
+      resource: "api-token",
+      key: "CLOUDFLARE_API_TOKEN",
+      keychain: "unknown",
+      active_source: "env",
+    });
+  });
+});
+
 describe("listCredentials", () => {
   it("reports keychain state and active source without printing values", async () => {
     const secret = "super-secret-token-value";
@@ -200,9 +260,11 @@ describe("migrateCredentials", () => {
     },
     envFile,
   });
-  const envFileValues = {
-    CLOUDFLARE_API_TOKEN: "file-token",
-    CLOUDFLARE_API_EMAIL: "file@example.com",
+  const envFiles = {
+    [envFile]: {
+      CLOUDFLARE_API_TOKEN: "file-token",
+      CLOUDFLARE_API_EMAIL: "file@example.com",
+    },
   };
 
   it("stores .env credentials, ignores process env, and lists files to clean up", async () => {
@@ -210,7 +272,7 @@ describe("migrateCredentials", () => {
     const result = await migrateCredentials({
       store,
       config: migrateConfig,
-      envFileValues,
+      envFiles,
       dryRun: false,
       overwrite: false,
     });
@@ -230,15 +292,63 @@ describe("migrateCredentials", () => {
     const skipped = await migrateCredentials({
       store,
       config: migrateConfig,
-      envFileValues,
+      envFiles,
       dryRun: false,
       overwrite: false,
     });
     expect(skipped.credentials[0]).toMatchObject({ key: "CLOUDFLARE_API_TOKEN", action: "skipped_exists" });
     expect(values.get("CLOUDFLARE_API_TOKEN")).toBe("already");
 
-    await migrateCredentials({ store, config: migrateConfig, envFileValues, dryRun: false, overwrite: true });
+    await migrateCredentials({ store, config: migrateConfig, envFiles, dryRun: false, overwrite: true });
     expect(values.get("CLOUDFLARE_API_TOKEN")).toBe("file-token");
+  });
+
+  it("takes each value from the file the credential is attributed to", async () => {
+    const { store, values } = memoryStore();
+    const localFile = "/project/.env.local";
+    const result = await migrateCredentials({
+      store,
+      config: config({
+        credentialSources: {
+          CLOUDFLARE_API_TOKEN: `envfile:${localFile}`,
+          CLOUDFLARE_API_KEY: "missing",
+          CLOUDFLARE_EMAIL: "missing",
+        },
+        envFile,
+      }),
+      envFiles: {
+        [envFile]: { CLOUDFLARE_API_TOKEN: "stale-token" },
+        [localFile]: { CLOUDFLARE_API_TOKEN: "local-token" },
+      },
+      dryRun: false,
+      overwrite: false,
+    });
+    expect(values.get("CLOUDFLARE_API_TOKEN")).toBe("local-token");
+    expect(result.clean_up).toEqual([localFile]);
+  });
+
+  it("takes each value from the file the credential is attributed to", async () => {
+    const { store, values } = memoryStore();
+    const localFile = "/project/.env.local";
+    const result = await migrateCredentials({
+      store,
+      config: config({
+        credentialSources: {
+          CLOUDFLARE_API_TOKEN: `envfile:${localFile}`,
+          CLOUDFLARE_API_KEY: "missing",
+          CLOUDFLARE_EMAIL: "missing",
+        },
+        envFile,
+      }),
+      envFiles: {
+        [envFile]: { CLOUDFLARE_API_TOKEN: "stale-token" },
+        [localFile]: { CLOUDFLARE_API_TOKEN: "local-token" },
+      },
+      dryRun: false,
+      overwrite: false,
+    });
+    expect(values.get("CLOUDFLARE_API_TOKEN")).toBe("local-token");
+    expect(result.clean_up).toEqual([localFile]);
   });
 
   it("writes nothing with --dry-run", async () => {
@@ -246,7 +356,7 @@ describe("migrateCredentials", () => {
     const result = await migrateCredentials({
       store,
       config: migrateConfig,
-      envFileValues,
+      envFiles,
       dryRun: true,
       overwrite: false,
     });

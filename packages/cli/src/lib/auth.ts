@@ -3,6 +3,8 @@ import {
   CREDENTIAL_KEYS,
   CREDENTIAL_RESOURCES,
   describeError,
+  isKeychainDisabled,
+  KEYCHAIN_SWITCH_ENV,
   keychainErrorText,
   resourceCredentialKeys,
   resourceForCredentialKey,
@@ -44,6 +46,34 @@ export function formatAuthError(error: unknown): string {
     return error.hint ? `${error.message}\nHint: ${error.hint}` : error.message;
   }
   return describeError(error);
+}
+
+/** True when `CLOUDFLARE_KEYCHAIN`, in the environment or `./.env`, turns the keychain off. */
+export function keychainTurnedOff(
+  env: Record<string, string | undefined>,
+  dotenvValues: Record<string, string>
+): boolean {
+  return isKeychainDisabled(env[KEYCHAIN_SWITCH_ENV] ?? dotenvValues[KEYCHAIN_SWITCH_ENV]);
+}
+
+export function keychainTurnedOffError(): CloudflareConfigError {
+  return new CloudflareConfigError(`The OS keychain is turned off by ${KEYCHAIN_SWITCH_ENV}`, {
+    hint:
+      `Unset ${KEYCHAIN_SWITCH_ENV} in the environment and ./.env to use the keychain. ` +
+      "Nothing was read or written.",
+  });
+}
+
+/**
+ * Stands in for the keychain when `CLOUDFLARE_KEYCHAIN` turns it off: every
+ * call fails before reaching the OS, so a dry run still works and nothing
+ * else touches the keychain.
+ */
+export function turnedOffSecretStore(): SecretStore {
+  const refuse = async (): Promise<never> => {
+    throw keychainTurnedOffError();
+  };
+  return { description: `os-keychain (off: ${KEYCHAIN_SWITCH_ENV})`, get: refuse, set: refuse, delete: refuse };
 }
 
 export function parseResource(raw: string): CredentialResource {
@@ -138,11 +168,26 @@ export interface ListCredentialsResult {
   credentials: CredentialListRow[];
 }
 
-/** Every credential key with its keychain state and the source that wins. Never includes values. */
+/**
+ * Every credential key with its keychain state and the source that wins.
+ * Never includes values. A null store (keychain turned off) is not read.
+ */
 export async function listCredentials(
-  store: SecretStore,
+  store: SecretStore | null,
   config: ResolvedConfig
 ): Promise<ListCredentialsResult> {
+  if (store === null) {
+    return {
+      store: turnedOffSecretStore().description,
+      keychain_status: "disabled",
+      credentials: CREDENTIAL_KEYS.map((key) => ({
+        resource: resourceForCredentialKey(key) as CredentialResource,
+        key,
+        keychain: "unknown",
+        active_source: config.credentialSources[key] ?? "missing",
+      })),
+    };
+  }
   let stored: Record<string, boolean> | null = null;
   let error: string | undefined;
   try {
@@ -226,14 +271,15 @@ function envFileValue(values: Record<string, string>, key: string): string | und
  * Process-environment credentials are left alone: they usually come from
  * op run or CI and are not plaintext at rest. Files are never edited.
  *
- * Values come from the parsed .env rather than `config.auth`, because the
- * config only carries the auth method that won.
+ * Values come from the parsed file each credential is attributed to rather
+ * than `config.auth`, because the config only carries the auth method that
+ * won. Under Bun that file can be `.env.local` or `.env.<mode>`.
  */
 export async function migrateCredentials(input: {
   store: SecretStore;
   config: ResolvedConfig;
-  /** Parsed values of `config.envFile`. */
-  envFileValues: Record<string, string>;
+  /** Parsed dotenv files by absolute path (see the SDK's `readDotEnvFiles`). */
+  envFiles: Record<string, Record<string, string>>;
   dryRun: boolean;
   overwrite: boolean;
 }): Promise<MigrateCredentialsResult> {
@@ -243,7 +289,7 @@ export async function migrateCredentials(input: {
     const source = input.config.credentialSources[key];
     if (!source?.startsWith("envfile:")) continue;
     const file = source.slice("envfile:".length);
-    const value = envFileValue(input.envFileValues, key);
+    const value = envFileValue(input.envFiles[file] ?? {}, key);
     if (!value) continue;
     const resource = resourceForCredentialKey(key) as CredentialResource;
 

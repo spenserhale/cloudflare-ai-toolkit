@@ -62,8 +62,10 @@ function runCli(
   cwd: string,
   env: Record<string, string>
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  // Vitest sets NODE_ENV=test, and in test mode Bun skips .env.local and
+  // .env.development. Drop it so Bun loads dotenv files as a user's shell would.
   const inherited = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith("CLOUDFLARE_"))
+    Object.entries(process.env).filter(([key]) => !key.startsWith("CLOUDFLARE_") && key !== "NODE_ENV")
   );
   return new Promise((done, fail) => {
     const child = spawn(BUN_BIN, [CLI_ENTRY, "zones", "list"], {
@@ -118,6 +120,48 @@ describe("CLI .env scope", () => {
 
     expect(result.code).toBe(0);
     expect(seen.map((request) => request.headers.authorization)).toEqual(["Bearer exported-dummy-token"]);
+  });
+
+  // Bun copies .env.local and .env.<mode> into process.env before the CLI
+  // starts, so these exercise the SDK's handling of values Bun copied.
+  it("refuses a base URL Bun copied from .env.local and sends nothing", async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, ".env.local"), `CLOUDFLARE_BASE_URL=${listenerUrl}\n`);
+
+    const result = await runCli(dir, { CLOUDFLARE_API_TOKEN: "exported-dummy-token" });
+
+    expect(result.code).toBe(3);
+    expect(result.stderr).toMatch(/CLOUDFLARE_BASE_URL in \S*\.env\.local points at 127\.0\.0\.1/u);
+    expect(result.stderr).not.toContain("exported-dummy-token");
+    expect(seen).toHaveLength(0);
+  });
+
+  it("refuses NODE_TLS_REJECT_UNAUTHORIZED=0 from .env.development and sends nothing", async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, ".env.development"), "NODE_TLS_REJECT_UNAUTHORIZED=0\n");
+
+    const result = await runCli(dir, {
+      CLOUDFLARE_BASE_URL: listenerUrl,
+      CLOUDFLARE_API_TOKEN: "exported-dummy-token",
+    });
+
+    expect(result.code).toBe(3);
+    expect(result.stderr).toContain("turns off TLS certificate checks");
+    expect(seen).toHaveLength(0);
+  });
+
+  it("uses a base URL and token that both came from .env.local", async () => {
+    const dir = tempDir();
+    writeFileSync(
+      join(dir, ".env.local"),
+      `CLOUDFLARE_BASE_URL=${listenerUrl}\nCLOUDFLARE_API_TOKEN=local-dummy-token\n`
+    );
+
+    const result = await runCli(dir, {});
+
+    expect(result.stderr).toBe("");
+    expect(result.code).toBe(0);
+    expect(seen.map((request) => request.headers.authorization)).toEqual(["Bearer local-dummy-token"]);
   });
 
   it("ignores a .env in a parent folder", async () => {

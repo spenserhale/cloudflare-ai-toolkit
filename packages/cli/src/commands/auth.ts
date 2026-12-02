@@ -5,6 +5,8 @@ import {
   KEYCHAIN_SERVICE,
   loadConfig,
   readDotEnv,
+  readDotEnvFiles,
+  type SecretStore,
 } from "@cloudflare-ai-toolkit/sdk";
 import {
   AuthUsageError,
@@ -12,15 +14,27 @@ import {
   deleteCredentials,
   exitCodeFor,
   formatAuthError,
+  keychainTurnedOff,
+  keychainTurnedOffError,
   listCredentials,
   migrateCredentials,
   parseResource,
   selectCredentialKeys,
   setCredentials,
+  turnedOffSecretStore,
 } from "../lib/auth.js";
 import { promptHidden, readAllStdin, stdinIsInteractive } from "../lib/prompt.js";
 
 // Thin Stricli wrappers. The logic, and its tests, live in ../lib/auth.ts.
+
+function isKeychainOff(): boolean {
+  return keychainTurnedOff(process.env, readDotEnv().values);
+}
+
+/** The OS keychain, or a store that refuses every call when CLOUDFLARE_KEYCHAIN turns it off. */
+function keychainStore(): SecretStore {
+  return isKeychainOff() ? turnedOffSecretStore() : bunSecretStore();
+}
 
 async function runAuth(action: () => Promise<void>): Promise<void> {
   try {
@@ -126,12 +140,14 @@ export const authSetCommand = buildCommand({
         readValue = (key) => promptHidden(`${key}: `);
       }
 
+      // Refuse before the prompt rather than after the user typed a secret.
+      if (!flags.dryRun && isKeychainOff()) throw keychainTurnedOffError();
       const config = await loadConfig({ secretStore: null, enforceEndpointScope: false });
       const result = await setCredentials({
         resource,
         keys,
         readValue,
-        store: bunSecretStore(),
+        store: keychainStore(),
         config,
         dryRun: flags.dryRun,
       });
@@ -174,7 +190,7 @@ export const authListCommand = buildCommand({
   },
   async func(this: void, flags: ListFlags) {
     await runAuth(async () => {
-      const store = bunSecretStore();
+      const store = isKeychainOff() ? null : bunSecretStore();
       const config = await loadConfig({ secretStore: store, enforceEndpointScope: false });
       const result = await listCredentials(store, config);
       if (flags.json) {
@@ -246,7 +262,7 @@ export const authDeleteCommand = buildCommand({
       const result = await deleteCredentials({
         resource,
         keys,
-        store: bunSecretStore(),
+        store: keychainStore(),
         dryRun: flags.dryRun,
       });
       if (flags.json) {
@@ -286,12 +302,12 @@ export const authMigrateCommand = buildCommand({
   },
   async func(this: void, flags: MigrateFlags) {
     await runAuth(async () => {
-      const store = bunSecretStore();
+      const store = keychainStore();
       const config = await loadConfig({ secretStore: null, enforceEndpointScope: false });
       const result = await migrateCredentials({
         store,
         config,
-        envFileValues: readDotEnv().values,
+        envFiles: Object.fromEntries(readDotEnvFiles().map((file) => [file.path, file.values])),
         dryRun: flags.dryRun,
         overwrite: flags.overwrite,
       });

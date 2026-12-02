@@ -110,6 +110,12 @@ keychain once (`cloudflare auth set api-token`), then add the server with no
 Under Node (`"command": "npx", "args": ["-y", "@cloudflare-ai-toolkit/mcp"]`),
 pass `"env": { "CLOUDFLARE_API_TOKEN": "..." }` instead.
 
+Bun runs a `bunfig.toml` preload from the folder the host starts the server
+in. If your host starts servers in the project folder (Claude Code does), use
+`bunx` only in projects you trust, or start the server with Bun's
+`--no-env-file` and `--config` flags as shown in the
+[configuration guide](docs/guides/configuration.md#mcp-server).
+
 ## Credentials
 
 Store credentials in the OS keychain (macOS Keychain, Linux Secret Service,

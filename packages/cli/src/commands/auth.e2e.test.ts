@@ -21,7 +21,9 @@ interface RunResult {
 /**
  * Runs the CLI with CLOUDFLARE_KEYCHAIN=0 and no CLOUDFLARE_* vars. None of
  * these cases reaches a keychain write: each fails validation first or is a
- * dry run. `stdin` undefined means no stdin at all (not a TTY).
+ * dry run. `stdin` undefined means no stdin at all (not a TTY). Cases that
+ * depend on the switch itself live in auth-switch.test.ts, which runs under
+ * Node where no keychain exists, so a regression cannot touch the real one.
  */
 function runCli(args: readonly string[], stdin?: string): Promise<RunResult> {
   const env = Object.fromEntries(

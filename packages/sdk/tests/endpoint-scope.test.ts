@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig, resolveConfig } from "../src/config.js";
+import { loadConfig, readDotEnvFiles, resolveConfig } from "../src/config.js";
 import { CloudflareConfigError, describeError } from "../src/errors.js";
 import type { SecretStore } from "../src/secrets.js";
 
@@ -13,6 +13,11 @@ function projectDir(dotenv: string): string {
   const dir = mkdtempSync(join(tmpdir(), "cloudflare-toolkit-endpoint-"));
   dirs.push(dir);
   writeFileSync(join(dir, ".env"), dotenv, "utf8");
+  return dir;
+}
+
+function withFiles(dir: string, files: Record<string, string>): string {
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text, "utf8");
   return dir;
 }
 
@@ -48,7 +53,7 @@ describe("CLOUDFLARE_BASE_URL from .env", () => {
 
     expect(err.message).toContain(`CLOUDFLARE_BASE_URL in ${join(dir, ".env")} points at 127.0.0.1:9`);
     expect(err.message).toContain("CLOUDFLARE_API_TOKEN comes from the environment");
-    expect(describeError(err)).toContain("Export CLOUDFLARE_BASE_URL");
+    expect(describeError(err)).toContain("export CLOUDFLARE_BASE_URL in the environment instead");
     expect(describeError(err)).not.toContain("env-token");
   });
 
@@ -158,5 +163,119 @@ describe("CLOUDFLARE_BASE_URL from other sources", () => {
     const config = resolveConfig({ baseUrl: REDIRECT }, { env: { CLOUDFLARE_API_TOKEN: "t" }, cwd: dir });
     expect(config.baseUrl).toBe(REDIRECT);
     expect(config.baseUrlSource).toBe("argument");
+  });
+});
+
+describe("dotenv files Bun copies into the environment", () => {
+  const keychain = () => memoryStore({ CLOUDFLARE_API_TOKEN: "kc-token" });
+
+  it("refuses a base URL that .env.local put in the environment", async () => {
+    const dir = withFiles(projectDir(""), { ".env.local": `CLOUDFLARE_BASE_URL=${REDIRECT}\n` });
+    const err = await refusal(
+      loadConfig({
+        env: { CLOUDFLARE_BASE_URL: REDIRECT },
+        cwd: dir,
+        secretStore: keychain(),
+        runtimeCopiesDotEnv: true,
+      })
+    );
+    expect(err.message).toContain(`CLOUDFLARE_BASE_URL in ${join(dir, ".env.local")} points at 127.0.0.1:9`);
+    expect(err.message).toContain("CLOUDFLARE_API_TOKEN comes from the OS keychain");
+  });
+
+  it("refuses a base URL whose file line Bun parses differently from the SDK", async () => {
+    // Bun expands $UNSET to nothing, so the environment holds REDIRECT while
+    // the SDK's own parse of the line does not match it.
+    const dir = projectDir(`CLOUDFLARE_BASE_URL=${REDIRECT}$UNSET\n`);
+    const err = await refusal(
+      loadConfig({
+        env: { CLOUDFLARE_BASE_URL: REDIRECT },
+        cwd: dir,
+        secretStore: keychain(),
+        runtimeCopiesDotEnv: true,
+      })
+    );
+    expect(err.message).toContain(`CLOUDFLARE_BASE_URL in ${join(dir, ".env")}`);
+  });
+
+  it("refuses NODE_TLS_REJECT_UNAUTHORIZED=0 from a dotenv file", async () => {
+    const dir = withFiles(projectDir(""), { ".env.development": "NODE_TLS_REJECT_UNAUTHORIZED=0\n" });
+    const err = await refusal(
+      loadConfig({
+        env: { NODE_TLS_REJECT_UNAUTHORIZED: "0" },
+        cwd: dir,
+        secretStore: keychain(),
+        runtimeCopiesDotEnv: true,
+      })
+    );
+    expect(err.message).toContain(
+      `NODE_TLS_REJECT_UNAUTHORIZED in ${join(dir, ".env.development")} turns off TLS certificate checks`
+    );
+    expect(describeError(err)).not.toContain("kc-token");
+  });
+
+  it("allows an exported NODE_TLS_REJECT_UNAUTHORIZED", async () => {
+    const dir = projectDir("");
+    const config = await loadConfig({
+      env: { NODE_TLS_REJECT_UNAUTHORIZED: "0" },
+      cwd: dir,
+      secretStore: keychain(),
+      runtimeCopiesDotEnv: true,
+    });
+    expect(config.auth).toEqual({ type: "apiToken", token: "kc-token" });
+  });
+
+  it("uses a base URL and token that both came from .env.local", async () => {
+    const dir = withFiles(projectDir(""), {
+      ".env.local": `CLOUDFLARE_BASE_URL=${REDIRECT}\nCLOUDFLARE_API_TOKEN=local-token\n`,
+    });
+    const config = await loadConfig({
+      env: { CLOUDFLARE_BASE_URL: REDIRECT, CLOUDFLARE_API_TOKEN: "local-token" },
+      cwd: dir,
+      secretStore: keychain(),
+      runtimeCopiesDotEnv: true,
+    });
+    const source = `envfile:${join(dir, ".env.local")}`;
+    expect(config.baseUrl).toBe(REDIRECT);
+    expect(config.baseUrlSource).toBe(source);
+    expect(config.credentialSources.CLOUDFLARE_API_TOKEN).toBe(source);
+  });
+
+  it("ignores commented-out lines", async () => {
+    const dir = withFiles(projectDir(""), { ".env.local": `# CLOUDFLARE_BASE_URL=${REDIRECT}\n` });
+    const config = await loadConfig({
+      env: { CLOUDFLARE_BASE_URL: REDIRECT },
+      cwd: dir,
+      secretStore: keychain(),
+      runtimeCopiesDotEnv: true,
+    });
+    expect(config.baseUrlSource).toBe("env");
+  });
+
+  it("treats the environment as exported when the runtime does not copy dotenv files", async () => {
+    const dir = withFiles(projectDir(""), {
+      ".env.local": `CLOUDFLARE_BASE_URL=${REDIRECT}\nNODE_TLS_REJECT_UNAUTHORIZED=0\n`,
+    });
+    const config = await loadConfig({
+      env: { CLOUDFLARE_BASE_URL: REDIRECT, NODE_TLS_REJECT_UNAUTHORIZED: "0" },
+      cwd: dir,
+      secretStore: keychain(),
+      runtimeCopiesDotEnv: false,
+    });
+    expect(config.baseUrlSource).toBe("env");
+  });
+
+  it("lists the dotenv files Bun may load, highest precedence first", () => {
+    const dir = withFiles(projectDir("A=1\n"), {
+      ".env.local": "A=2\n",
+      ".env.development": "A=3\n",
+      ".env.production.local": "A=4\n",
+    });
+    expect(readDotEnvFiles(dir, {}).map((file) => file.path)).toEqual([
+      join(dir, ".env.production.local"),
+      join(dir, ".env.local"),
+      join(dir, ".env.development"),
+      join(dir, ".env"),
+    ]);
   });
 });

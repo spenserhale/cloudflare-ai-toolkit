@@ -18,7 +18,7 @@ The SDK, CLI, and MCP server read configuration the same way, through the SDK's
 | `CLOUDFLARE_ACCOUNT_ID` | Default account for account-level commands and tools | no |
 | `CLOUDFLARE_ZONE_ID` | Default zone for zone-scoped commands and tools | no |
 | `CLOUDFLARE_BASE_URL` | API override (default `https://api.cloudflare.com`). See [Base URL](#base-url) for when `.env` may set it. | no |
-| `CLOUDFLARE_KEYCHAIN` | `0`, `false`, `no`, or `off` turns the keychain lookup off | no |
+| `CLOUDFLARE_KEYCHAIN` | `0`, `false`, `no`, or `off` turns the keychain off: nothing reads or writes it, and `auth set`, `delete`, and `migrate` exit `3` (a `--dry-run` still works) | no |
 
 Only secrets go in the keychain. Account and zone IDs are not secrets: keep them
 in env or `.env`, or pass `--account-id` / `--zone-id` (CLI) or `accountId` /
@@ -63,11 +63,13 @@ variants are not: the standalone binary is built with Bun's own dotenv loading
 turned off, so it reads `./.env` through the SDK and nothing else. Export a
 value if you keep it anywhere else.
 
-Under `bun run` and `bunx --bun`, Bun still copies dotenv files from the
-working folder into the process environment before the toolkit starts. A
-process env value identical to the one in `./.env` is reported as coming from
-that file. Values Bun loads from `.env.local` or `.env.<NODE_ENV>` look
-exported and are reported as `env`.
+Under `bun run` and `bunx --bun`, Bun copies `.env`, `.env.local`,
+`.env.<NODE_ENV>`, and `.env.<NODE_ENV>.local` from the working folder into
+the process environment before the toolkit starts (`NODE_ENV` defaults to
+`development`). A process env value identical to one in those files is
+reported as coming from that file. Bun also runs a `preload` from the working
+folder's `bunfig.toml`, which the toolkit cannot prevent; see
+[MCP server](#mcp-server) for starting the server safely.
 
 ## Base URL
 
@@ -85,6 +87,15 @@ To use another base URL with a keychain or exported credential, export
 `CLOUDFLARE_BASE_URL=https://api.cloudflare.com` in `.env` is always allowed,
 because it is the default. An exported or explicitly passed base URL is used
 as given.
+
+Under Bun (`bun run`, `bunx --bun`), the same rule covers every dotenv file Bun
+copies into the environment: a `CLOUDFLARE_BASE_URL` assigned in `.env.local`
+or `.env.<NODE_ENV>` counts as coming from that file. So does
+`NODE_TLS_REJECT_UNAUTHORIZED=0` (or `false`), because Bun applies it to every
+request and anyone on the network path could then read the credential. Bun's
+copy cannot be told apart from an exported value, so if you export one of
+these and a dotenv file in the folder also assigns it, remove it from the
+file.
 
 ## OS keychain setup
 
@@ -130,7 +141,9 @@ security find-generic-password -s cloudflare-ai-toolkit -a CLOUDFLARE_API_TOKEN
 
 Exit codes: `0` success, `1` unexpected failure, `2` usage error (unknown
 credential, no terminal and no `--stdin`, empty value, missing `--yes`,
-cancelled prompt), `3` keychain unavailable.
+cancelled prompt), `3` keychain unavailable or turned off by
+`CLOUDFLARE_KEYCHAIN`. With the keychain turned off, `auth list` reports it as
+`disabled` without reading it.
 
 ### Moving from `.env` to the keychain
 
@@ -180,18 +193,38 @@ server must run on Bun to reach the keychain:
 }
 ```
 
-From a checkout:
+Bun runs a `preload` from the `bunfig.toml` in the folder the host starts the
+server in, before the toolkit loads, and `bunx` ignores Bun's flags for
+turning that off. The toolkit refuses dotenv settings that would redirect a
+credential (see [Base URL](#base-url)), but it cannot stop a preload. Some
+hosts, Claude Code among them, start servers in the project folder; with
+those, use `bunx` only in projects you trust, or start the server with the
+flags below.
+
+From a checkout, `--no-env-file` and `--config` stop Bun from loading the
+working folder's dotenv files and `bunfig.toml` (the SDK still reads `./.env`
+itself):
 
 ```json
 {
   "mcpServers": {
     "cloudflare": {
       "command": "bun",
-      "args": ["run", "/abs/path/cloudflare-ai-toolkit/packages/mcp/src/index.ts"]
+      "args": [
+        "--no-env-file",
+        "--config=/abs/path/cloudflare-ai-toolkit/packages/mcp/bunfig.toml",
+        "run",
+        "/abs/path/cloudflare-ai-toolkit/packages/mcp/src/index.ts"
+      ]
     }
   }
 }
 ```
+
+The same flags work for a global install (`bun add -g @cloudflare-ai-toolkit/mcp`):
+pass `"--no-env-file", "--config=/dev/null"` (any empty file on Windows), then the
+absolute path of the package's `dist/index.js` in Bun's global folder,
+`~/.bun/install/global/node_modules/@cloudflare-ai-toolkit/mcp` by default.
 
 The server reads env, `.env`, and the keychain on every tool call, so a rotated
 key applies without restarting the host. An `env` block holding only
