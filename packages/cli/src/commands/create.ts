@@ -1,5 +1,6 @@
 import { buildCommand } from "@stricli/core";
 import { CloudflareClient, loadConfig } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 interface CreateFlags {
   readonly json: boolean;
@@ -42,7 +43,7 @@ export const createCommand = buildCommand({
       console.log(`Created resource: ${resource.id} (${resource.name})`);
     } catch (err) {
       console.error(`Error: ${err instanceof Error ? err.message : err}`);
-      process.exit(1);
+      process.exit(errorExitCode(err));
     }
   },
 });

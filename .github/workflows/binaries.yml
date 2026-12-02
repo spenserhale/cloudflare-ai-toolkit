@@ -48,10 +48,39 @@ jobs:
           bun build ./src/bin.ts \
             --compile \
             --no-compile-autoload-bunfig \
+            --no-compile-autoload-dotenv \
             --minify \
             --sourcemap \
             --target=${{ matrix.target }} \
             --outfile ./dist/${{ matrix.asset }}
+
+      # The binary must not load a bunfig.toml (a preload runs code) or Bun's
+      # own dotenv files from the folder it runs in. Only the native target can
+      # run here, so check the linux-x64 build before anything is uploaded.
+      - name: Check the binary ignores a folder's bunfig.toml and dotenv files
+        if: matrix.target == 'bun-linux-x64'
+        env:
+          BIN: ${{ github.workspace }}/packages/cli/dist/${{ matrix.asset }}
+        run: |
+          dir=$(mktemp -d)
+          cd "$dir"
+          printf 'preload = ["./preload.js"]\n' > bunfig.toml
+          printf 'require("node:fs").writeFileSync("preload-ran", "1");\n' > preload.js
+          # The SDK never reads .env.local; only Bun's autoload would.
+          printf 'CLOUDFLARE_API_TOKEN=autoload-dummy-token\n' > .env.local
+          "$BIN" --version
+          set +e
+          out=$(env -u CLOUDFLARE_API_TOKEN CLOUDFLARE_KEYCHAIN=0 CLOUDFLARE_BASE_URL=http://127.0.0.1:9 "$BIN" zones list 2>&1)
+          set -e
+          echo "$out"
+          if [ -e preload-ran ]; then
+            echo "::error::the binary ran a preload from ./bunfig.toml"
+            exit 1
+          fi
+          if ! printf '%s' "$out" | grep -q "No Cloudflare credentials configured"; then
+            echo "::error::the binary loaded credentials from ./.env.local"
+            exit 1
+          fi
 
       - name: Generate checksum
         working-directory: packages/cli/dist

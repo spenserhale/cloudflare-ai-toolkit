@@ -7,6 +7,7 @@ import {
   describeError,
   type CloudflareConfig,
 } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 export interface EnableDatasetFlags {
   readonly scope?: LogExplorerScope;
@@ -82,7 +83,7 @@ export async function runEnableLogExplorerDataset(
     deps.log(renderHuman(result));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 

@@ -5,6 +5,8 @@ import {
   KEYCHAIN_SERVICE,
   loadConfig,
   readDotEnv,
+  readDotEnvFiles,
+  type SecretStore,
 } from "@cloudflare-ai-toolkit/sdk";
 import {
   AuthUsageError,
@@ -12,15 +14,27 @@ import {
   deleteCredentials,
   exitCodeFor,
   formatAuthError,
+  keychainTurnedOff,
+  keychainTurnedOffError,
   listCredentials,
   migrateCredentials,
   parseResource,
   selectCredentialKeys,
   setCredentials,
+  turnedOffSecretStore,
 } from "../lib/auth.js";
 import { promptHidden, readAllStdin, stdinIsInteractive } from "../lib/prompt.js";
 
 // Thin Stricli wrappers. The logic, and its tests, live in ../lib/auth.ts.
+
+function isKeychainOff(): boolean {
+  return keychainTurnedOff(process.env, readDotEnv().values);
+}
+
+/** The OS keychain, or a store that refuses every call when CLOUDFLARE_KEYCHAIN turns it off. */
+function keychainStore(): SecretStore {
+  return isKeychainOff() ? turnedOffSecretStore() : bunSecretStore();
+}
 
 async function runAuth(action: () => Promise<void>): Promise<void> {
   try {
@@ -104,34 +118,37 @@ export const authSetCommand = buildCommand({
     await runAuth(async () => {
       const resource = parseResource(resourceArg);
       const keys = selectCredentialKeys(resource, flags.key);
+      if (flags.stdin && keys.length > 1) {
+        throw new AuthUsageError(
+          `${resource} uses ${keys.length} keys (${keys.join(", ")}); --stdin stores one per call`,
+          `Run once per key: ... | cloudflare auth set ${resource} --key ${keys[0]} --stdin`
+        );
+      }
+      if (!flags.stdin && !stdinIsInteractive()) {
+        throw new AuthUsageError(
+          "No terminal to prompt on",
+          `Pipe the value instead: ... | cloudflare auth set ${resource}` +
+            `${keys.length > 1 ? ` --key ${keys[0]}` : ""} --stdin`
+        );
+      }
+      // Refuse before reading stdin or prompting, so no secret is taken in
+      // and an open pipe can't keep the command waiting.
+      if (!flags.dryRun && isKeychainOff()) throw keychainTurnedOffError();
 
       let readValue: (key: string) => Promise<string>;
       if (flags.stdin) {
-        if (keys.length > 1) {
-          throw new AuthUsageError(
-            `${resource} uses ${keys.length} keys (${keys.join(", ")}); --stdin stores one per call`,
-            `Run once per key: ... | cloudflare auth set ${resource} --key ${keys[0]} --stdin`
-          );
-        }
         const piped = await readAllStdin();
         readValue = async () => piped;
       } else {
-        if (!stdinIsInteractive()) {
-          throw new AuthUsageError(
-            "No terminal to prompt on",
-            `Pipe the value instead: ... | cloudflare auth set ${resource}` +
-              `${keys.length > 1 ? ` --key ${keys[0]}` : ""} --stdin`
-          );
-        }
         readValue = (key) => promptHidden(`${key}: `);
       }
 
-      const config = await loadConfig({ secretStore: null });
+      const config = await loadConfig({ secretStore: null, enforceEndpointScope: false });
       const result = await setCredentials({
         resource,
         keys,
         readValue,
-        store: bunSecretStore(),
+        store: keychainStore(),
         config,
         dryRun: flags.dryRun,
       });
@@ -174,8 +191,8 @@ export const authListCommand = buildCommand({
   },
   async func(this: void, flags: ListFlags) {
     await runAuth(async () => {
-      const store = bunSecretStore();
-      const config = await loadConfig({ secretStore: store });
+      const store = isKeychainOff() ? null : bunSecretStore();
+      const config = await loadConfig({ secretStore: store, enforceEndpointScope: false });
       const result = await listCredentials(store, config);
       if (flags.json) {
         console.log(JSON.stringify(result, null, 2));
@@ -246,7 +263,7 @@ export const authDeleteCommand = buildCommand({
       const result = await deleteCredentials({
         resource,
         keys,
-        store: bunSecretStore(),
+        store: keychainStore(),
         dryRun: flags.dryRun,
       });
       if (flags.json) {
@@ -286,12 +303,12 @@ export const authMigrateCommand = buildCommand({
   },
   async func(this: void, flags: MigrateFlags) {
     await runAuth(async () => {
-      const store = bunSecretStore();
-      const config = await loadConfig({ secretStore: null });
+      const store = keychainStore();
+      const config = await loadConfig({ secretStore: null, enforceEndpointScope: false });
       const result = await migrateCredentials({
         store,
         config,
-        envFileValues: readDotEnv().values,
+        envFiles: Object.fromEntries(readDotEnvFiles().map((file) => [file.path, file.values])),
         dryRun: flags.dryRun,
         overwrite: flags.overwrite,
       });
@@ -303,6 +320,12 @@ export const authMigrateCommand = buildCommand({
         result.credentials.length === 0
           ? ["nothing to migrate: no credentials come from a .env file"]
           : result.credentials.map((row) => `${row.action} ${row.key} (from ${row.from})`);
+      if (result.keychain_error) {
+        lines.push(
+          "",
+          `keychain not checked (${result.keychain_error}): keys marked would_store may already be stored`
+        );
+      }
       if (result.clean_up.length > 0) {
         lines.push(
           "",

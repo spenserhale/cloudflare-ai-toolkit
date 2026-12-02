@@ -47,7 +47,7 @@ cloudflare auth delete api-token --yes
 ```
 
 Env vars and `.env` still work and take precedence over the keychain
-(env > nearest `.env` > keychain). Keychain lookup needs the Bun runtime: the
+(env > `./.env` in the working folder > keychain). Keychain lookup needs the Bun runtime: the
 standalone binary or `bunx --bun`; under Node it reports `unavailable`. Set
 `CLOUDFLARE_KEYCHAIN=0` to skip it. See the
 [configuration guide](../../docs/guides/configuration.md).

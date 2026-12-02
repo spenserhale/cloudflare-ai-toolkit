@@ -107,7 +107,12 @@ block. Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
 ```
 
 From a checkout, use `"command": "bun"` with
-`"args": ["run", "/abs/path/cloudflare-ai-toolkit/packages/mcp/src/index.ts"]`.
+`"args": ["--no-env-file", "--config=/abs/path/cloudflare-ai-toolkit/packages/mcp/bunfig.toml", "run", "/abs/path/cloudflare-ai-toolkit/packages/mcp/src/index.ts"]`.
+Those two flags stop Bun from loading dotenv files and a `bunfig.toml` preload
+from the folder the host starts the server in. `bunx` ignores them, so with a
+host that starts servers in the project folder (such as Claude Code), use
+`bunx` only in projects you trust. See the
+[configuration guide](../../docs/guides/configuration.md#mcp-server).
 
 The server reads env, `.env`, and the keychain on every tool call, so a rotated
 key applies without a restart. `get_credential_status` reports where each

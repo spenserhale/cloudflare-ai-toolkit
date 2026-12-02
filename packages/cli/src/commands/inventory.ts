@@ -1,5 +1,6 @@
 import { buildCommand } from "@stricli/core";
 import { CloudflareClient, describeError, loadConfig, type CloudflareConfig } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 interface OutputFlags {
   readonly json: boolean;
@@ -105,7 +106,7 @@ async function runRead<T>(
     deps.log(JSON.stringify(result, null, 2));
   } catch (err) {
     deps.error(`Error: ${describeError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 

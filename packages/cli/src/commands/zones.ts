@@ -10,6 +10,7 @@ import {
   describeError,
   type CloudflareConfig,
 } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 // ---------------------------------------------------------------------------
 // Shared types & helpers
@@ -245,7 +246,7 @@ export async function runListZones(
     }
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -395,7 +396,7 @@ export async function runGetZone(
     deps.log(formatZoneDetails(zone));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 

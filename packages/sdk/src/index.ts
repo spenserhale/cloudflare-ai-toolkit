@@ -37,7 +37,7 @@ export {
   InventoryListIPItemSchema, InventoryListRedirectItemSchema, InventoryListHostnameItemSchema,
   InventoryListASNItemSchema, InventoryListItemSchema,
 } from "./types.js";
-export { loadConfig, readDotEnv, resolveConfig } from "./config.js";
+export { loadConfig, readDotEnv, readDotEnvFiles, resolveConfig } from "./config.js";
 export type { DotEnvFile, Env, LoadConfigOptions, ResolveConfigOptions, ResolvedConfig } from "./config.js";
 export {
   bunSecretStore,
@@ -64,6 +64,7 @@ export {
   CloudflareConfigError,
   CloudflareNotFoundError,
   describeError,
+  isConfigurationError,
 } from "./errors.js";
 export type { CloudflareErrorDetail } from "./errors.js";
 export {

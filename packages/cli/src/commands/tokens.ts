@@ -14,6 +14,7 @@ import {
   describeError,
   type CloudflareConfig,
 } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 // ---------------------------------------------------------------------------
 // Shared types & helpers
@@ -192,7 +193,7 @@ export async function runVerifyToken(
     );
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -244,7 +245,7 @@ export async function runShowToken(
     deps.log(formatToken(token));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -420,7 +421,7 @@ export async function runListPermissionGroups(
     deps.log(formatPermissionGroups(groups));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 

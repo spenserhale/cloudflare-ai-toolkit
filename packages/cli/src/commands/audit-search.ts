@@ -25,6 +25,7 @@ import {
   describeError,
   type CloudflareConfig,
 } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 // ---------------------------------------------------------------------------
 // Shared filter flags
@@ -502,7 +503,7 @@ export async function runAuditLogsSearch(
     client = deps.createClient(await deps.loadConfig());
   } catch (err) {
     deps.writeErr(`Error: ${formatError(err)}\n`);
-    return deps.exit(1);
+    return deps.exit(errorExitCode(err));
   }
 
   const fields = flags.fields
@@ -627,7 +628,7 @@ export async function runAuditLogsFacets(
     client = deps.createClient(await deps.loadConfig());
   } catch (err) {
     deps.writeErr(`Error: ${formatError(err)}\n`);
-    return deps.exit(1);
+    return deps.exit(errorExitCode(err));
   }
 
   const facetFields = flags.facets

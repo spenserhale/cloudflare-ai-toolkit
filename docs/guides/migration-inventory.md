@@ -58,12 +58,12 @@ PR #16 is also integrated. All feature changesets remain
 pending the later release process. Do not publish or merge a version PR to try
 these commands.
 Use Bun to retain OS-keychain support. `node packages/cli/dist/bin.js --help`
-also works; under Node, credentials must come from env or nearest `.env`.
+also works; under Node, credentials must come from env or `./.env`.
 Do not compile or smoke-test a local macOS binary. Version remains 0.11.0 until
 the normal release process; use the git SHA and new command help to identify
 this implementation. `cloudflare upgrade` installs released code, not this branch.
 
-Credentials use the existing env > nearest `.env` > toolkit OS-keychain mechanism.
+Credentials use the existing env > `./.env` > toolkit OS-keychain mechanism.
 `cloudflare auth list --json` shows source/status without printing values. Do not
 put credential values in command arguments, inventory files, or issue reports.
 

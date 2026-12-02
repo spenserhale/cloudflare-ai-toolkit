@@ -9,6 +9,7 @@ import {
   describeError,
   type CloudflareConfig,
 } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 // ---------------------------------------------------------------------------
 // Shared types & helpers
@@ -162,7 +163,7 @@ export async function runListRedirectRules(
     }
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -213,7 +214,7 @@ export async function runGetRedirectRule(
     deps.log(formatRuleDetails(rule));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -311,7 +312,7 @@ export async function runCreateRedirectRule(
     deps.log(formatRuleDetails(rule));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -453,7 +454,7 @@ export async function runUpdateRedirectRule(
     deps.log(formatRuleDetails(rule));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -586,7 +587,7 @@ export async function runDeleteRedirectRule(
     deps.log(`Deleted redirect rule ${trimmed}.`);
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 

@@ -210,7 +210,7 @@ SDK's `describeError`. Put new error advice there (status explanations or
 
 ## Credentials live in the OS keychain; tests must never touch it
 
-`loadConfig()` (SDK) resolves each credential as process env > nearest `.env` >
+`loadConfig()` (SDK) resolves each credential as process env > `./.env` >
 OS keychain (`Bun.secrets`, service `cloudflare-ai-toolkit`, entries named by
 env var). See `docs/decisions/0001-os-keychain-credential-store.md`.
 
@@ -220,13 +220,39 @@ env var). See `docs/decisions/0001-os-keychain-credential-store.md`.
   globally; keep it that way.
 - Bun copies `./.env` into `process.env` at startup, so under Bun a `.env`
   value looks like a process env var. `resolveConfig` attributes a value equal
-  to the nearest `.env`'s to the file; don't remove that check or `auth
+  to the working folder's `.env` to the file; don't remove that check or `auth
   migrate` and the `shadowed_by` warning break.
 - Under Node (npm global install, `npx`, `node dist/bin.js`) `Bun.secrets`
   doesn't exist: the keychain reports `unavailable` and `auth set` exits 3.
   Smoke-test keychain behavior with `bun packages/cli/src/bin.ts ...`.
 - Only secrets go in the keychain (token, global key, email). Account and zone
   IDs stay in env. Don't add an MCP tool that writes or deletes credentials.
+- Only `./.env` is read, never a parent folder's. A `.env` may only choose the
+  destination of credentials it supplies itself: `resolveConfig` throws a
+  `CloudflareConfigError` (CLI exit 3) when `CLOUDFLARE_BASE_URL` comes from
+  `.env` but a credential comes from env, the keychain, or an argument. Any new
+  setting that decides where a credential is sent needs the same check
+  (`fileTransportSettings` and `assertEndpointScope` in
+  `packages/sdk/src/config.ts`). Only reporting commands that never send a
+  request (`auth set|list|migrate`) pass `enforceEndpointScope: false`.
+- Under Bun, `.env.local` and `.env.<NODE_ENV>` reach `process.env` too, and
+  Bun's parser expands `$VAR`, so comparing values is not enough: a
+  `CLOUDFLARE_BASE_URL` or `NODE_TLS_REJECT_UNAUTHORIZED=0` that any of those
+  files assigns counts as coming from that file (`runtimeCopiesDotEnv`).
+  Credentials are attributed to a file only on an exact value match; never
+  loosen that, or a planted line could vouch for an exported token. Vitest sets
+  `NODE_ENV=test`, which makes Bun skip `.env.local`; spawned-CLI tests that
+  rely on Bun's dotenv loading must drop `NODE_ENV`.
+- `CLOUDFLARE_KEYCHAIN=0` must stop every keychain access, including the `auth`
+  commands. `Bun.secrets` cannot be stubbed, so test switch handling in-process
+  under Node (`auth-switch.test.ts`), never by spawning a command that would
+  write or delete under Bun if the switch broke.
+- The standalone binary is compiled with `--no-compile-autoload-bunfig` and
+  `--no-compile-autoload-dotenv`. Keep both on every compile command
+  (`packages/cli/src/build-flags.test.ts` checks the spelling); Bun accepts a
+  misspelled flag silently, so diff the trailer flags byte of two builds when
+  you change them. The SDK reads `./.env` itself, so nothing may
+  rely on Bun having copied a dotenv file into `process.env`.
 
 ## Looking up Cloudflare API facts
 

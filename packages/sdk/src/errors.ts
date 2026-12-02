@@ -114,6 +114,15 @@ function isMissingCredentialsError(err: unknown): boolean {
   return Array.isArray(issues) && issues.some((issue) => issue.path?.[0] === "auth" || issue.path?.[0] === "baseUrl");
 }
 
+/**
+ * True for a problem with local configuration rather than with a request:
+ * a `CloudflareConfigError`, or the client rejecting missing or invalid
+ * credentials or base URL. The CLI exits 3 for these.
+ */
+export function isConfigurationError(err: unknown): boolean {
+  return err instanceof CloudflareConfigError || isMissingCredentialsError(err);
+}
+
 function accountIdFromPath(path: string | undefined): string {
   return path?.match(/\/accounts\/([^/]+)/u)?.[1] ?? "<account_id>";
 }
@@ -162,9 +171,10 @@ export function describeError(err: unknown): string {
   if (isMissingCredentialsError(err)) {
     return (
       "No Cloudflare credentials configured. Store a token in the OS keychain with " +
-      "`cloudflare auth set api-token`, or set CLOUDFLARE_API_TOKEN (or both CLOUDFLARE_API_KEY and " +
-      "CLOUDFLARE_EMAIL) in the environment or a .env file. Set CLOUDFLARE_ACCOUNT_ID too for " +
-      "account-level commands."
+      "`cloudflare auth set api-token` (recommended), or put CLOUDFLARE_API_TOKEN (or both " +
+      "CLOUDFLARE_API_KEY and CLOUDFLARE_EMAIL) in a .env file in the current folder (parent " +
+      "folders are not read), or export them. Set CLOUDFLARE_ACCOUNT_ID too for account-level " +
+      "commands."
     );
   }
   if (err instanceof CloudflareConfigError) {

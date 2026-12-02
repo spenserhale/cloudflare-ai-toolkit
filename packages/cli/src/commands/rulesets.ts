@@ -12,6 +12,7 @@ import {
 } from "@cloudflare-ai-toolkit/sdk";
 import { readAllStdin } from "../lib/prompt.js";
 import { rulesetTarget, scopedFlags, validateScope, type ScopedFlags } from "./inventory.js";
+import { errorExitCode } from "../lib/exit.js";
 
 interface UpdateFlags extends ScopedFlags, UpdateRulesetRuleOptions {
   readonly rulesetId: string;
@@ -118,7 +119,7 @@ export const updateRulesetRuleCommand = buildCommand({
       await new Promise<void>((resolve) => {
         process.stderr.write(`${detail}\n`, "utf8", () => resolve());
       });
-      process.exit(1);
+      process.exit(errorExitCode(error));
     }
   },
 });

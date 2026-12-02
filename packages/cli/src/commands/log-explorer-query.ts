@@ -9,6 +9,7 @@ import {
   describeError,
   type CloudflareConfig,
 } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 export interface LogExplorerQueryFlags {
   readonly sql?: string;
@@ -239,7 +240,7 @@ export async function runLogExplorerQuery(
     deps.log(renderRows(result));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 

@@ -5,6 +5,7 @@ import {
   loadConfig,
   type CreateDnsRecordParams,
 } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 interface DnsCreateFlags {
   readonly type: string;
@@ -122,7 +123,7 @@ export const createDnsRecordCommand = buildCommand({
         }
         if (err.docsUrl) console.error(`Docs: ${err.docsUrl}`);
       }
-      process.exit(1);
+      process.exit(errorExitCode(err));
     }
   },
 });

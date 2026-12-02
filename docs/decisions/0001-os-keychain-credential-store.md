@@ -32,7 +32,7 @@ follows it so the toolkits behave alike.
   `CLOUDFLARE_BASE_URL` are ordinary config and stay in env, `.env`, or
   per-call arguments. An MCP host can still carry an `env` block with just the
   account ID; it is not a secret.
-- Precedence per credential: process env > nearest `.env` > keychain. When a
+- Precedence per credential: process env > `./.env` > keychain. When a
   token and a Global API Key both resolve, the higher source wins and the token
   wins a tie, so an explicit global key is not overridden by a stored token.
 - `loadConfig()` is async and reads only the credentials env and `.env` did not
@@ -41,7 +41,7 @@ follows it so the toolkits behave alike.
   "unavailable"`, never thrown. `CLOUDFLARE_KEYCHAIN=0` (env or `.env`) turns
   the lookup off.
 - Because Bun copies `./.env` into `process.env`, a process env value equal to
-  the nearest `.env`'s value is attributed to the file. Without this, Bun runs
+  the working folder's `.env` value is attributed to the file. Without this, Bun runs
   would label every `.env` credential as `env`, and `auth migrate` and the
   `shadowed_by` warning would be wrong.
 - CLI `auth set|list|delete|migrate`. Values come from a hidden prompt or

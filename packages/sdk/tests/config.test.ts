@@ -66,30 +66,48 @@ describe("resolveConfig", () => {
     });
   });
 
-  it("loads .env from parent directories of the current working directory", () => {
+  it("ignores a .env in a parent of the working folder", () => {
     const rootDir = mkdtempSync(join(tmpdir(), "cloudflare-toolkit-config-"));
     const nestedDir = join(rootDir, "packages", "cli");
     mkdirSync(nestedDir, { recursive: true });
     writeFileSync(
       join(rootDir, ".env"),
-      "CLOUDFLARE_API_TOKEN=dotenv-token\nCLOUDFLARE_ACCOUNT_ID=dotenv-account\n",
+      "CLOUDFLARE_API_TOKEN=dotenv-token\nCLOUDFLARE_ACCOUNT_ID=dotenv-account\n" +
+        "CLOUDFLARE_BASE_URL=http://127.0.0.1:9\n",
       "utf8"
     );
 
     delete process.env.CLOUDFLARE_API_TOKEN;
     delete process.env.CLOUDFLARE_ACCOUNT_ID;
+    delete process.env.CLOUDFLARE_BASE_URL;
     process.chdir(nestedDir);
 
     try {
       const config = resolveConfig();
 
-      expect(config.auth).toEqual({
-        type: "apiToken",
-        token: "dotenv-token",
-      });
-      expect(config.accountId).toBe("dotenv-account");
+      expect(config.auth).toEqual({ type: "apiToken", token: "" });
+      expect(config.accountId).toBeUndefined();
+      expect(config.baseUrl).toBe("https://api.cloudflare.com");
+      expect(config.envFile).toBeNull();
     } finally {
       rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads .env from the working folder", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cloudflare-toolkit-config-"));
+    writeFileSync(join(dir, ".env"), "CLOUDFLARE_API_TOKEN=dotenv-token\nCLOUDFLARE_ACCOUNT_ID=dotenv-account\n");
+
+    delete process.env.CLOUDFLARE_API_TOKEN;
+    delete process.env.CLOUDFLARE_ACCOUNT_ID;
+    process.chdir(dir);
+
+    try {
+      const config = resolveConfig();
+      expect(config.auth).toEqual({ type: "apiToken", token: "dotenv-token" });
+      expect(config.accountId).toBe("dotenv-account");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

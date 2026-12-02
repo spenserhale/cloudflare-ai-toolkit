@@ -9,6 +9,7 @@ import {
   describeError,
   type CloudflareConfig,
 } from "@cloudflare-ai-toolkit/sdk";
+import { errorExitCode } from "../lib/exit.js";
 
 // ---------------------------------------------------------------------------
 // Shared types & helpers
@@ -215,7 +216,7 @@ export async function runListFirewallRules(
     }
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -299,7 +300,7 @@ export async function runGetFirewallRule(
     deps.log(formatRuleDetails(rule));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -382,7 +383,7 @@ export async function runCreateFirewallRule(
     deps.log(formatRuleDetails(rule));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -497,7 +498,7 @@ export async function runUpdateFirewallRule(
     deps.log(formatRuleDetails(rule));
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
@@ -612,7 +613,7 @@ export async function runDeleteFirewallRule(
     deps.log(`Deleted firewall rule ${trimmed}.`);
   } catch (err) {
     deps.error(`Error: ${formatError(err)}`);
-    deps.exit(1);
+    deps.exit(errorExitCode(err));
   }
 }
 
