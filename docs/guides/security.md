@@ -24,15 +24,18 @@ description: How the toolkit handles Cloudflare credentials.
   ignored, so running the CLI anywhere under a checked-out repository does not
   pick up that repository's settings.
 - **A `.env` cannot redirect credentials it does not supply.** A
-  `CLOUDFLARE_BASE_URL` from `.env` is refused (exit code 3, nothing sent)
-  unless the token or key in use comes from that same file. A `.env` in an
+  `CLOUDFLARE_BASE_URL` from `.env` that points anywhere but the default
+  `https://api.cloudflare.com` is refused (exit code 3, nothing sent) unless
+  the token or key in use comes from that same file. A `.env` in an
   untrusted folder therefore cannot send your keychain or exported token to
   another server. Under Bun, this also covers `.env.local` and
   `.env.<NODE_ENV>`, and `NODE_TLS_REJECT_UNAUTHORIZED=0` from any of them.
   See [Base URL](./configuration.md#base-url).
-- **The standalone binary ignores a folder's `bunfig.toml` and dotenv files.**
-  It is compiled with Bun's `bunfig.toml` and dotenv autoloading turned off, so
-  a preload script or a proxy setting in the folder you run from has no effect.
+- **The standalone binary turns off Bun's `bunfig.toml` and dotenv loading.**
+  A preload script in the folder you run from has no effect, and neither does
+  a setting such as a proxy variable in one of its dotenv files. The SDK still
+  reads the toolkit's own `CLOUDFLARE_*` keys from `./.env`, under the
+  base-URL rule above.
   `bun run` and `bunx --bun` still load them before the toolkit starts, and a
   preload runs code the toolkit cannot stop. Start the MCP server with Bun's
   `--no-env-file` and `--config` flags, or only from folders you trust; see

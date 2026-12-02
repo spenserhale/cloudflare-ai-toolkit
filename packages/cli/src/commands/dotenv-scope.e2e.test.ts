@@ -172,7 +172,7 @@ describe("CLI .env scope", () => {
 
     const result = await runCli(child, { CLOUDFLARE_BASE_URL: listenerUrl });
 
-    expect(result.code).not.toBe(0);
+    expect(result.code).toBe(3);
     expect(result.stderr).toContain("No Cloudflare credentials configured");
     expect(seen).toHaveLength(0);
   });

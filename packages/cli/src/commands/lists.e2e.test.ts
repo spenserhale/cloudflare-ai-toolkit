@@ -356,7 +356,8 @@ describe("CLI account list inventory through mocked HTTP", { timeout: 25_000 }, 
 
   it("fails missing credentials without HTTP or a successful empty result", async () => {
     const result = await runCli(["lists", "list", ...scope], [], false);
-    expectFailure(result, /credential|api.token|authentication/iu);
+    // Missing credentials are a local configuration error: exit 3.
+    expectFailure(result, /credential|api.token|authentication/iu, 3);
   });
 
   it.each([403, 404, 410, 500])("preserves HTTP %s as failed metadata inventory", async (status) => {

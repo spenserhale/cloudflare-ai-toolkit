@@ -64,6 +64,7 @@ export {
   CloudflareConfigError,
   CloudflareNotFoundError,
   describeError,
+  isConfigurationError,
 } from "./errors.js";
 export type { CloudflareErrorDetail } from "./errors.js";
 export {

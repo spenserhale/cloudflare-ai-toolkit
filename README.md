@@ -132,7 +132,8 @@ The keychain is the recommended place. A `.env` in the folder you run from
 and exported variables also work; only `./.env` is read, never one in a parent
 folder. When several sources hold a value, process env > `./.env` > keychain,
 so `op run`, CI, and project `.env` files keep working and win. A
-`CLOUDFLARE_BASE_URL` in `.env` is honored only when the credentials come from
+`CLOUDFLARE_BASE_URL` in `.env` other than the default
+`https://api.cloudflare.com` is honored only when the credentials come from
 that same file. See the
 [configuration guide](./docs/guides/configuration.md) and
 [security notes](./docs/guides/security.md).
@@ -148,13 +149,14 @@ CLOUDFLARE_ZONE_ID       default for zone-scoped commands/tools (DNS, cache purg
                          custom hostnames, `zones get`, `zones vanity-ns`,
                          log-explorer, WAF, zone inventory, and Worker routes)
 CLOUDFLARE_BASE_URL      override (default https://api.cloudflare.com)
-CLOUDFLARE_KEYCHAIN      0/false/no/off skips the OS keychain lookup
+CLOUDFLARE_KEYCHAIN      0/false/no/off turns the OS keychain off
 ```
 
 The SDK also reads `.env` in the current working folder (not parent folders),
 and looks up credentials neither supplies in the OS keychain. A
-`CLOUDFLARE_BASE_URL` from `.env` is refused unless the credentials come from
-that same file; export it to use it with a keychain or exported credential.
+`CLOUDFLARE_BASE_URL` from `.env` that is not the default host is refused
+unless the credentials come from that same file; export it to use it with a
+keychain or exported credential.
 
 ## Commands
 

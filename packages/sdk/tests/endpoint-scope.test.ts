@@ -265,6 +265,23 @@ describe("dotenv files Bun copies into the environment", () => {
     expect(config.baseUrlSource).toBe("env");
   });
 
+  it("treats an exported base URL equal to ./.env's as exported when nothing copies dotenv files", async () => {
+    const dir = projectDir(`CLOUDFLARE_BASE_URL=${REDIRECT}\n`);
+    const config = await loadConfig({
+      env: { CLOUDFLARE_BASE_URL: REDIRECT },
+      cwd: dir,
+      secretStore: keychain(),
+      runtimeCopiesDotEnv: false,
+    });
+    expect(config.baseUrl).toBe(REDIRECT);
+    expect(config.baseUrlSource).toBe("env");
+  });
+
+  it("still refuses a base URL only ./.env supplies when nothing copies dotenv files", async () => {
+    const dir = projectDir(`CLOUDFLARE_BASE_URL=${REDIRECT}\n`);
+    await refusal(loadConfig({ env: {}, cwd: dir, secretStore: keychain(), runtimeCopiesDotEnv: false }));
+  });
+
   it("lists the dotenv files Bun may load, highest precedence first", () => {
     const dir = withFiles(projectDir("A=1\n"), {
       ".env.local": "A=2\n",

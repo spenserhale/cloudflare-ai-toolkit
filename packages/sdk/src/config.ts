@@ -187,7 +187,8 @@ export interface ResolveConfigOptions {
    * `.env.<mode>`, `.env.<mode>.local`), so this defaults to true under Bun
    * and false elsewhere. When true, a `CLOUDFLARE_BASE_URL` or
    * `NODE_TLS_REJECT_UNAUTHORIZED` in `env` that one of those files assigns
-   * is treated as coming from that file.
+   * is treated as coming from that file. When false, a `CLOUDFLARE_BASE_URL`
+   * in `env` is always treated as exported.
    */
   runtimeCopiesDotEnv?: boolean;
   /** Credentials already read from the OS keychain; see `loadConfig()`. */
@@ -309,10 +310,15 @@ export function resolveConfig(
   const pickedBaseUrl = overrides.baseUrl ? undefined : pickPlain("CLOUDFLARE_BASE_URL");
   const baseUrl = overrides.baseUrl ?? pickedBaseUrl?.value ?? DEFAULT_BASE_URL;
   let baseUrlSource = overrides.baseUrl ? "argument" : (pickedBaseUrl?.source ?? "default");
-  if (baseUrlSource === "env" && copiesDotEnv) {
-    // Bun copied it through its own parser, which a value comparison can miss.
-    const file = dotEnvFileAssigning(cwd, env, "CLOUDFLARE_BASE_URL");
-    if (file) baseUrlSource = `envfile:${file}`;
+  if (!overrides.baseUrl && env.CLOUDFLARE_BASE_URL) {
+    if (!copiesDotEnv) {
+      // Nothing copied a dotenv file into env, so an equal value was exported.
+      baseUrlSource = "env";
+    } else if (baseUrlSource === "env") {
+      // Bun copied it through its own parser, which a value comparison can miss.
+      const file = dotEnvFileAssigning(cwd, env, "CLOUDFLARE_BASE_URL");
+      if (file) baseUrlSource = `envfile:${file}`;
+    }
   }
 
   if (options.enforceEndpointScope !== false) {
