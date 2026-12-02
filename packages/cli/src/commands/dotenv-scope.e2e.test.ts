@@ -64,8 +64,13 @@ function runCli(
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   // Vitest sets NODE_ENV=test, and in test mode Bun skips .env.local and
   // .env.development. Drop it so Bun loads dotenv files as a user's shell would.
+  // An exported NODE_TLS_REJECT_UNAUTHORIZED would override the fixture's
+  // dotenv line, so the fixture must control that one too.
   const inherited = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith("CLOUDFLARE_") && key !== "NODE_ENV")
+    Object.entries(process.env).filter(
+      ([key]) =>
+        !key.startsWith("CLOUDFLARE_") && key !== "NODE_ENV" && key !== "NODE_TLS_REJECT_UNAUTHORIZED"
+    )
   );
   return new Promise((done, fail) => {
     const child = spawn(BUN_BIN, [CLI_ENTRY, "zones", "list"], {

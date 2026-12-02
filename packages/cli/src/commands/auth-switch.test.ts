@@ -1,6 +1,15 @@
 import { run } from "@stricli/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { app } from "../app.js";
+import { promptHidden, readAllStdin } from "../lib/prompt.js";
+
+// Count reads of stdin and the terminal. A read means a secret was taken in
+// before the switch was checked.
+vi.mock("../lib/prompt.js", () => ({
+  stdinIsInteractive: vi.fn(() => true),
+  promptHidden: vi.fn(async () => "dummy-token"),
+  readAllStdin: vi.fn(async () => "dummy-token"),
+}));
 
 // These run the real `auth` commands in-process under Node, where
 // `Bun.secrets` does not exist. If the CLOUDFLARE_KEYCHAIN switch stopped
@@ -9,6 +18,8 @@ import { app } from "../app.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.mocked(readAllStdin).mockClear();
+  vi.mocked(promptHidden).mockClear();
 });
 
 async function runAuth(args: readonly string[]) {
@@ -43,6 +54,19 @@ describe("auth commands with CLOUDFLARE_KEYCHAIN=0", () => {
     };
     expect(parsed.keychain_status).toBe("disabled");
     expect(parsed.credentials.every((row) => row.keychain === "unknown")).toBe(true);
+  });
+
+  it("auth set exits 3 before reading stdin", async () => {
+    const result = await runAuth(["set", "api-token", "--stdin"]);
+    expect(result.exits).toEqual([3]);
+    expect(result.stderr).toContain("turned off by CLOUDFLARE_KEYCHAIN");
+    expect(readAllStdin).not.toHaveBeenCalled();
+  });
+
+  it("auth set exits 3 before prompting", async () => {
+    const result = await runAuth(["set", "api-token"]);
+    expect(result.exits).toEqual([3]);
+    expect(promptHidden).not.toHaveBeenCalled();
   });
 
   it("auth delete exits 3 because the keychain is off", async () => {

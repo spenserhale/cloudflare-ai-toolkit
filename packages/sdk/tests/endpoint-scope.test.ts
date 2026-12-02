@@ -252,6 +252,38 @@ describe("dotenv files Bun copies into the environment", () => {
     expect(config.baseUrlSource).toBe("env");
   });
 
+  it("ignores the key inside another line's value", async () => {
+    const dir = withFiles(projectDir(""), {
+      ".env.local": `DESCRIPTION=NODE_TLS_REJECT_UNAUTHORIZED=1\nNOTE="see CLOUDFLARE_BASE_URL=${REDIRECT}"\nA=1 CLOUDFLARE_BASE_URL=${REDIRECT}\n`,
+    });
+    const config = await loadConfig({
+      env: { CLOUDFLARE_BASE_URL: REDIRECT, NODE_TLS_REJECT_UNAUTHORIZED: "0" },
+      cwd: dir,
+      secretStore: keychain(),
+      runtimeCopiesDotEnv: true,
+    });
+    expect(config.baseUrlSource).toBe("env");
+  });
+
+  it.each([
+    ["leading whitespace", "  \tNODE_TLS_REJECT_UNAUTHORIZED=0"],
+    ["export", "export NODE_TLS_REJECT_UNAUTHORIZED=0"],
+    ["spaces around =", "NODE_TLS_REJECT_UNAUTHORIZED = 0"],
+    ["a colon", "NODE_TLS_REJECT_UNAUTHORIZED: 0"],
+    ["a carriage return before it", "A=1\rNODE_TLS_REJECT_UNAUTHORIZED=0"],
+  ])("still refuses an assignment written with %s", async (_form, line) => {
+    const dir = withFiles(projectDir(""), { ".env.local": `${line}\n` });
+    const err = await refusal(
+      loadConfig({
+        env: { NODE_TLS_REJECT_UNAUTHORIZED: "0" },
+        cwd: dir,
+        secretStore: keychain(),
+        runtimeCopiesDotEnv: true,
+      })
+    );
+    expect(err.message).toContain(`NODE_TLS_REJECT_UNAUTHORIZED in ${join(dir, ".env.local")}`);
+  });
+
   it("treats the environment as exported when the runtime does not copy dotenv files", async () => {
     const dir = withFiles(projectDir(""), {
       ".env.local": `CLOUDFLARE_BASE_URL=${REDIRECT}\nNODE_TLS_REJECT_UNAUTHORIZED=0\n`,

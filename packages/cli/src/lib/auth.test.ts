@@ -327,30 +327,6 @@ describe("migrateCredentials", () => {
     expect(result.clean_up).toEqual([localFile]);
   });
 
-  it("takes each value from the file the credential is attributed to", async () => {
-    const { store, values } = memoryStore();
-    const localFile = "/project/.env.local";
-    const result = await migrateCredentials({
-      store,
-      config: config({
-        credentialSources: {
-          CLOUDFLARE_API_TOKEN: `envfile:${localFile}`,
-          CLOUDFLARE_API_KEY: "missing",
-          CLOUDFLARE_EMAIL: "missing",
-        },
-        envFile,
-      }),
-      envFiles: {
-        [envFile]: { CLOUDFLARE_API_TOKEN: "stale-token" },
-        [localFile]: { CLOUDFLARE_API_TOKEN: "local-token" },
-      },
-      dryRun: false,
-      overwrite: false,
-    });
-    expect(values.get("CLOUDFLARE_API_TOKEN")).toBe("local-token");
-    expect(result.clean_up).toEqual([localFile]);
-  });
-
   it("writes nothing with --dry-run", async () => {
     const { store, values } = memoryStore();
     const result = await migrateCredentials({
@@ -362,5 +338,33 @@ describe("migrateCredentials", () => {
     });
     expect(values.size).toBe(0);
     expect(result.credentials.every((row) => row.action === "would_store")).toBe(true);
+    expect(result.keychain_error).toBeUndefined();
+  });
+
+  it("previews with the keychain turned off and reports that it was not checked", async () => {
+    const result = await migrateCredentials({
+      store: turnedOffSecretStore(),
+      config: migrateConfig,
+      envFiles,
+      dryRun: true,
+      overwrite: false,
+    });
+    expect(result.credentials.map((row) => [row.key, row.action])).toEqual([
+      ["CLOUDFLARE_API_TOKEN", "would_store"],
+      ["CLOUDFLARE_EMAIL", "would_store"],
+    ]);
+    expect(result.keychain_error).toContain("turned off by CLOUDFLARE_KEYCHAIN");
+  });
+
+  it("still fails a real run with the keychain turned off", async () => {
+    const err = await migrateCredentials({
+      store: turnedOffSecretStore(),
+      config: migrateConfig,
+      envFiles,
+      dryRun: false,
+      overwrite: false,
+    }).catch((caught: unknown) => caught);
+    expect(err).toBeInstanceOf(CloudflareConfigError);
+    expect(exitCodeFor(err)).toBe(3);
   });
 });

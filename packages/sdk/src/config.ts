@@ -137,17 +137,20 @@ export function readDotEnvFiles(cwd: string = process.cwd(), env: Env = process.
 }
 
 /**
- * True when `text` assigns `key` on any line that is not a comment. Looser
- * than `parseDotEnv` on purpose: Bun's parser expands `$VAR`, handles
- * escapes and accepts forms ours does not, so a value comparison can miss a
- * line Bun did load.
+ * True when a line of `text` starts by assigning `key`, the way Bun reads a
+ * dotenv file: optional whitespace, an optional `export `, the key, then `=`
+ * or `:`. Bun ends a line at `\r` or `\n`. A key later in a line is part of
+ * another value, so it does not count.
+ *
+ * Looser than Bun where that only adds refusals: any Unicode whitespace
+ * counts, the key matches in any case (Windows environment names ignore
+ * case), `:` needs no space after it, and a line inside a multi-line quoted
+ * value still counts. A value comparison is not enough on its own, because
+ * Bun's parser expands `$VAR` and handles escapes that `parseDotEnv` does not.
  */
 function assignsKey(text: string, key: string): boolean {
-  const pattern = new RegExp(`(^|[^A-Za-z0-9_])${key}\\s*[=:]`, "u");
-  return text.split(/[\r\n]+/u).some((line) => {
-    const trimmed = line.trim();
-    return !trimmed.startsWith("#") && pattern.test(trimmed);
-  });
+  const pattern = new RegExp(`^\\s*(?:export\\s+)?${key}\\s*[=:]`, "iu");
+  return text.split(/[\r\n]/u).some((line) => pattern.test(line));
 }
 
 /** The highest-precedence dotenv file in `cwd` that assigns `key`, if any. */

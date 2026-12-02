@@ -155,7 +155,9 @@ cloudflare auth list                # confirm
 
 `migrate` skips keys already in the keychain unless you pass `--overwrite`, and
 leaves process-environment values (`op run`, CI) alone. It never edits files.
-It returns a `clean_up` list of the `.env` files that still hold migrated keys.
+A `--dry-run` that can't read the keychain (turned off or unavailable) still
+prints the preview and adds `keychain_error`; keys it marks `would_store` may
+already be stored. It returns a `clean_up` list of the `.env` files that still hold migrated keys.
 Delete those lines yourself: until you do, the `.env` value keeps overriding
 the keychain.
 

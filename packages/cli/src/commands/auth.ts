@@ -118,30 +118,31 @@ export const authSetCommand = buildCommand({
     await runAuth(async () => {
       const resource = parseResource(resourceArg);
       const keys = selectCredentialKeys(resource, flags.key);
+      if (flags.stdin && keys.length > 1) {
+        throw new AuthUsageError(
+          `${resource} uses ${keys.length} keys (${keys.join(", ")}); --stdin stores one per call`,
+          `Run once per key: ... | cloudflare auth set ${resource} --key ${keys[0]} --stdin`
+        );
+      }
+      if (!flags.stdin && !stdinIsInteractive()) {
+        throw new AuthUsageError(
+          "No terminal to prompt on",
+          `Pipe the value instead: ... | cloudflare auth set ${resource}` +
+            `${keys.length > 1 ? ` --key ${keys[0]}` : ""} --stdin`
+        );
+      }
+      // Refuse before reading stdin or prompting, so no secret is taken in
+      // and an open pipe can't keep the command waiting.
+      if (!flags.dryRun && isKeychainOff()) throw keychainTurnedOffError();
 
       let readValue: (key: string) => Promise<string>;
       if (flags.stdin) {
-        if (keys.length > 1) {
-          throw new AuthUsageError(
-            `${resource} uses ${keys.length} keys (${keys.join(", ")}); --stdin stores one per call`,
-            `Run once per key: ... | cloudflare auth set ${resource} --key ${keys[0]} --stdin`
-          );
-        }
         const piped = await readAllStdin();
         readValue = async () => piped;
       } else {
-        if (!stdinIsInteractive()) {
-          throw new AuthUsageError(
-            "No terminal to prompt on",
-            `Pipe the value instead: ... | cloudflare auth set ${resource}` +
-              `${keys.length > 1 ? ` --key ${keys[0]}` : ""} --stdin`
-          );
-        }
         readValue = (key) => promptHidden(`${key}: `);
       }
 
-      // Refuse before the prompt rather than after the user typed a secret.
-      if (!flags.dryRun && isKeychainOff()) throw keychainTurnedOffError();
       const config = await loadConfig({ secretStore: null, enforceEndpointScope: false });
       const result = await setCredentials({
         resource,
@@ -319,6 +320,12 @@ export const authMigrateCommand = buildCommand({
         result.credentials.length === 0
           ? ["nothing to migrate: no credentials come from a .env file"]
           : result.credentials.map((row) => `${row.action} ${row.key} (from ${row.from})`);
+      if (result.keychain_error) {
+        lines.push(
+          "",
+          `keychain not checked (${result.keychain_error}): keys marked would_store may already be stored`
+        );
+      }
       if (result.clean_up.length > 0) {
         lines.push(
           "",

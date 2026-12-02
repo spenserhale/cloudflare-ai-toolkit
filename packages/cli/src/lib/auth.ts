@@ -66,8 +66,8 @@ export function keychainTurnedOffError(): CloudflareConfigError {
 
 /**
  * Stands in for the keychain when `CLOUDFLARE_KEYCHAIN` turns it off: every
- * call fails before reaching the OS, so a dry run still works and nothing
- * else touches the keychain.
+ * call fails before reaching the OS. Dry runs never write, and a migrate dry
+ * run reports the failed read instead of exiting.
  */
 export function turnedOffSecretStore(): SecretStore {
   const refuse = async (): Promise<never> => {
@@ -252,6 +252,11 @@ export interface MigrateCredentialsResult {
   }>;
   /** Plaintext files that still hold migrated keys; remove the lines yourself. */
   clean_up: string[];
+  /**
+   * Set when a dry run could not read the keychain (turned off or
+   * unavailable), so a `would_store` key may already be stored there.
+   */
+  keychain_error?: string;
 }
 
 /** Env-only aliases a .env file may use instead of the primary key name. */
@@ -285,6 +290,19 @@ export async function migrateCredentials(input: {
 }): Promise<MigrateCredentialsResult> {
   const credentials: MigrateCredentialsResult["credentials"] = [];
   const cleanUp = new Set<string>();
+  let keychainError: string | undefined;
+  // A dry run only previews, so it reports a keychain it can't read instead
+  // of failing. A real run still fails, before writing anything for that key.
+  const alreadyStored = async (key: string): Promise<boolean> => {
+    if (input.overwrite || keychainError !== undefined) return false;
+    try {
+      return Boolean(await input.store.get(key));
+    } catch (error) {
+      if (!input.dryRun) throw error;
+      keychainError = keychainErrorText(error);
+      return false;
+    }
+  };
   for (const key of CREDENTIAL_KEYS) {
     const source = input.config.credentialSources[key];
     if (!source?.startsWith("envfile:")) continue;
@@ -293,7 +311,7 @@ export async function migrateCredentials(input: {
     if (!value) continue;
     const resource = resourceForCredentialKey(key) as CredentialResource;
 
-    if (!input.overwrite && (await input.store.get(key))) {
+    if (await alreadyStored(key)) {
       credentials.push({ resource, key, from: source, action: "skipped_exists" });
       continue;
     }
@@ -306,6 +324,7 @@ export async function migrateCredentials(input: {
     dry_run: input.dryRun,
     credentials,
     clean_up: [...cleanUp],
+    ...(keychainError !== undefined ? { keychain_error: keychainError } : {}),
   };
 }
 
