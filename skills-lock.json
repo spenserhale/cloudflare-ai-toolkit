@@ -1,11 +1,12 @@
 {
-  "version": 1,
+  "version": 2,
   "skills": {
     "agent-native-cli-creator": {
       "source": "spenserhale/skills",
       "sourceType": "github",
       "skillPath": "skills/agent-native-cli-creator/SKILL.md",
-      "computedHash": "d5f34571a133cace5c13eb83fac773e60c8d24cfe622b5d86d9525015a06aa53"
+      "computedHash": "194989f2709bc8286fc4b04b100c166189929f41ce43fee0fdf56a5d417bdf5f",
+      "commit": "d445e6f0a702827874a11be675c8025ab94b424d"
     }
   }
 }
