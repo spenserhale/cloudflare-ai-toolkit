@@ -12,12 +12,13 @@ concurrency:
 permissions:
   contents: write
   pull-requests: write
-  actions: write
 
 jobs:
   release:
     name: Version or publish
     runs-on: ubuntu-latest
+    outputs:
+      github-tag: ${{ steps.github.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -81,27 +82,52 @@ jobs:
       - name: Warn when npm publish failed
         if: steps.changesets.outcome == 'failure'
         run: |
-          echo "::warning::npm publish failed (check NPM_TOKEN). The GitHub Release and binaries are still being published so the curl install keeps working."
+          echo "::warning::npm publish failed (check NPM_TOKEN). The standalone binary release can still proceed."
 
-      - name: Create GitHub Release for new versions
-        # Runs on version-PR merges (pristine tree: no pending changesets,
-        # version bump present) whether or not npm publish succeeded — the
-        # binary install path is npm-free. Skips when the release already
-        # exists (e.g. docs-only pushes after a release).
-        if: always() && !cancelled() && steps.state.outputs.pending == 'false'
+      - name: Check whether a new GitHub release is needed
+        id: github
+        if: steps.state.outputs.pending == 'false'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.state.outputs.version }}
         run: |
-          tag="v${{ steps.state.outputs.version }}"
-
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists; skipping."
-            exit 0
+          tag="v$VERSION"
+          git check-ref-format "refs/tags/$tag"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+          else
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
           fi
 
-          gh release create "$tag" \
-            --title "$tag" \
-            --notes "Release $tag. Binary assets will be attached by the Binaries workflow."
-          # Releases created via GITHUB_TOKEN don't fire `release: published`
-          # downstream workflows, so dispatch Binaries explicitly.
-          gh workflow run binaries.yml -f tag="$tag"
+  binaries:
+    if: needs.release.outputs.github-tag != ''
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/binaries.yml
+    secrets:
+      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+      MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+
+  publish-github:
+    needs: [release, binaries]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release-assets
+      - name: Publish verified binary assets
+        working-directory: release-assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.github-tag }}
+        run: |
+          cat ./*.sha256 | sort > SHASUMS256.txt
+          gh release create "$TAG" ./* --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "$TAG" --generate-notes

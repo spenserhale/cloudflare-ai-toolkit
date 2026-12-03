@@ -52,10 +52,10 @@ locally; use `node packages/cli/dist/bin.js --help` for smoke tests.
   Access token with publish permission. The user's account 2FA must be set to
   "Authorization only" (not "Authorization and publishing"), otherwise CI
   publishes fail with `EOTP`.
-- GitHub Releases created via the default `GITHUB_TOKEN` do **not** trigger
-  downstream `release: published` workflows (GitHub security feature, not a
-  bug). `release.yml` dispatches `binaries.yml` explicitly via `gh workflow run`
-  after creating the release.
+- `release.yml` calls `binaries.yml` before creating the GitHub Release. Bun still
+  cross-compiles the standalone binaries on Linux. The macOS jobs sign and
+  notarize those binaries using the `macos-release` environment. Release assets
+  include the signed raw binaries expected by the installer and notarized ZIPs.
 
 ## npm provenance trade-off
 
