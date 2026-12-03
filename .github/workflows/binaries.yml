@@ -104,7 +104,7 @@ jobs:
   macos:
     if: github.repository == 'spenserhale/cloudflare-ai-toolkit'
     needs: build
-    runs-on: macos-26
+    runs-on: macos-26-intel
     environment: macos-release
     timeout-minutes: 90
     strategy:
@@ -118,7 +118,7 @@ jobs:
           git init .release-signing
           git -C .release-signing remote add origin https://github.com/spenserhale/t3code.git
           git -C .release-signing sparse-checkout set .github/actions/macos-distribution
-          git -C .release-signing fetch --no-tags --depth 1 --filter=blob:none origin b4fd9d4a0fa12bc09d6f0ee56f14e4803b5e5159
+          git -C .release-signing fetch --no-tags --depth 1 --filter=blob:none origin a6f9bc456a79a2eea5b08f75c51ceb92afe45c10
           git -C .release-signing checkout --detach FETCH_HEAD
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -143,7 +143,7 @@ jobs:
           asset=cloudflare-darwin-${{ matrix.arch }}
           ditto -x -k "$asset.zip" .
           codesign --verify --strict "$asset"
-          if [[ "${{ matrix.arch }}" == arm64 ]]; then
+          if [[ "${{ matrix.arch }}" == x64 ]]; then
             "./$asset" --help
           fi
           shasum -a 256 "$asset" > "$asset.sha256"
