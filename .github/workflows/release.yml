@@ -69,6 +69,7 @@ jobs:
         with:
           version: bun run version
           publish: bun run release
+          createGithubReleases: false
           commit: "chore: version packages"
           title: "chore: version packages"
         env:
