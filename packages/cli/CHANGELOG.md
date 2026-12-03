@@ -1,5 +1,14 @@
 # @cloudflare-ai-toolkit/cli
 
+## 0.14.1
+
+### Patch Changes
+
+- The Apple silicon and Intel macOS binaries are now Developer ID signed and notarized. Existing standalone installs can update with `cloudflare upgrade`.
+
+- Updated dependencies []:
+  - @cloudflare-ai-toolkit/sdk@0.14.1
+
 ## 0.14.0
 
 ### Minor Changes
